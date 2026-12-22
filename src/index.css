@@ -1,0 +1,172 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-cream: #FAF8F5;
+  --color-cream-dark: #F3EFE9;
+  --color-navy: #14243A;
+  --color-navy-deep: #0F1C2E;
+  --color-navy-soft: #1D3553;
+  --color-primary-blue: #315F91;
+  --color-accent-teal: #0F766E;
+  --color-border-warm: #EAE5DC;
+  --color-border-cool: #D7E0E8;
+  --color-text-primary: #14243A;
+  --color-text-secondary: #5B6877;
+  --color-success: #1F7A52;
+  --color-warning: #A86C12;
+  --color-danger: #B42318;
+}
+
+@layer base {
+  html {
+    font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+    background-color: #FAF8F5;
+    color: #14243A;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Fluid diagonal hero photo mask */
+.hero-mask-desktop {
+  clip-path: polygon(15% 0, 100% 0, 100% 100%, 0% 100%);
+}
+
+@media (max-width: 1023px) {
+  .hero-mask-desktop {
+    clip-path: none;
+  }
+}
+
+/* Elevated surfaces */
+.booking-bar-shadow {
+  box-shadow:
+    0 24px 60px -20px rgba(20, 36, 58, 0.16),
+    0 6px 20px -6px rgba(20, 36, 58, 0.07),
+    0 0 0 1px rgba(234, 229, 220, 0.9);
+}
+
+.card-hover {
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.25s ease;
+}
+
+.card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    0 20px 40px -16px rgba(20, 36, 58, 0.12),
+    0 4px 12px -4px rgba(20, 36, 58, 0.05);
+  border-color: #D5CCB9;
+}
+
+/* Subtle luxury hero entrance animations */
+@keyframes heroFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes heroImageReveal {
+  0% {
+    opacity: 0.25;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes heroLineGrow {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-hero-up {
+  opacity: 0;
+  animation: heroFadeUp 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-hero-image {
+  animation: heroImageReveal 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-hero-line {
+  transform-origin: left center;
+  animation: heroLineGrow 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+/* Scroll-triggered reveal transitions */
+.scroll-reveal {
+  opacity: 0;
+  will-change: transform, opacity;
+  transition-property: opacity, transform;
+  transition-duration: 0.72s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-reveal[data-direction="up"] {
+  transform: translateY(28px);
+}
+
+.scroll-reveal[data-direction="down"] {
+  transform: translateY(-20px);
+}
+
+.scroll-reveal[data-direction="left"] {
+  transform: translateX(28px);
+}
+
+.scroll-reveal[data-direction="right"] {
+  transform: translateX(-28px);
+}
+
+.scroll-reveal[data-direction="scale"] {
+  transform: scale(0.95) translateY(16px);
+}
+
+.scroll-reveal.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+/* Subtle button arrow slide micro-interaction */
+.btn-arrow-slide:hover svg.arrow-icon {
+  transform: translateX(4px);
+}
+.btn-arrow-slide svg.arrow-icon {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Respect reduced motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  .animate-hero-up,
+  .animate-hero-image,
+  .animate-hero-line,
+  .scroll-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
