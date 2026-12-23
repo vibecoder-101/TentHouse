@@ -858,7 +858,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g., Conflicting wedding setup during requested hours..."
+              placeholder="e.g., Insufficient chairs for the requested dates..."
               className="w-full rounded-xl border border-[#D7E0E8] p-3 text-[13.5px]"
             />
             <div className="flex justify-end gap-2">

@@ -617,8 +617,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   {[
                     {
                       id: 'DELIVERY' as OutboundMethod,
-                      title: 'Venue Delivery & Setup',
-                      desc: 'Our crew delivers items directly to your event venue.',
+                      title: 'Venue Delivery',
+                      desc: 'We deliver the rented items to your address.',
                       icon: Truck,
                     },
                     {
@@ -653,7 +653,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     {
                       id: 'SHOP_COLLECTION' as ReturnMethod,
                       title: 'Shop Collection',
-                      desc: 'Our team dismantles and collects after your event.',
+                      desc: 'We collect the rented items after your function.',
                     },
                     {
                       id: 'CUSTOMER_RETURN' as ReturnMethod,
@@ -734,13 +734,13 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                 )}
                 <div>
                   <label className="block text-[12.5px] font-medium text-[#5B6877] mb-1.5">
-                    Setup Instructions (optional)
+                    Rental notes (optional)
                   </label>
                   <textarea
                     rows={2}
                     value={customerNote}
                     onChange={(e) => setCustomerNote(e.target.value)}
-                    placeholder="Tent placement, gate access, stage draping notes..."
+                    placeholder="Gate access, delivery landmarks or collection time..."
                     className="w-full rounded-xl border border-[#DDD7CC] px-3.5 py-2.5 text-[14px]"
                   />
                 </div>
@@ -851,7 +851,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               )}
               {deliveryFee > 0 && selectedItems.length > 0 && (
                 <div className="flex justify-between text-[#5B6877] pt-2 border-t border-[#F3EFE9]">
-                  <span>Est. transport / setup</span>
+                  <span>Estimated transport fee</span>
                   <span className="font-semibold text-[#173E34] tabular-nums">
                     {formatCurrency(deliveryFee)}
                   </span>

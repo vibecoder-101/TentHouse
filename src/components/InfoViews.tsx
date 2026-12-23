@@ -200,7 +200,7 @@ export const AboutView: React.FC<{ onBookNow: () => void; categoryCount: number;
       <div data-reveal="page" className="rounded-[24px] overflow-hidden border border-[#EAE5DC] shadow-md aspect-[4/3]">
         <img
           src={profile.aboutPhoto}
-          alt="Tent house wedding setup"
+          alt="Tent house rental equipment"
           className="w-full h-full object-cover"
         />
       </div>

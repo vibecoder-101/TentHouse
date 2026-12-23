@@ -30,7 +30,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="storefront">
-      <section className="showcase" aria-label="Event setups">
+      <section className="showcase" aria-label="Rental equipment">
         <img key={scene} src={scenes[scene].image} alt={scenes[scene].alt} />
         <div className="frame">
           <div className="eyebrow">{profile.intro}</div>
@@ -41,8 +41,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
           {scenes.length > 1 && <div className="gallery">
             <span aria-live="polite">{String(scene + 1).padStart(2, '0')} <i /> {String(scenes.length).padStart(2, '0')}</span>
-            <button aria-label="Previous setup" onClick={() => setScene((scene + scenes.length - 1) % scenes.length)}><ArrowLeft /></button>
-            <button aria-label="Next setup" onClick={() => setScene((scene + 1) % scenes.length)}><ArrowRight /></button>
+            <button aria-label="Previous rental photo" onClick={() => setScene((scene + scenes.length - 1) % scenes.length)}><ArrowLeft /></button>
+            <button aria-label="Next rental photo" onClick={() => setScene((scene + 1) % scenes.length)}><ArrowRight /></button>
           </div>}
         </div>
       </section>

@@ -7,7 +7,7 @@
 }
 .showcase::after {
   content: "";
-  background: linear-gradient(90deg, #071d16e6, #0b1b13a6 34%, transparent 65%),
+  background: linear-gradient(90deg, #071d16ef, #071d16c9 36%, #071d1680 47%, transparent 68%),
               linear-gradient(0deg, #0b160f9c, transparent 36%);
 }
 .showcase .frame { z-index: 1; padding: clamp(60px,5vw,92px) 0 clamp(108px,8.6vw,165px); }
