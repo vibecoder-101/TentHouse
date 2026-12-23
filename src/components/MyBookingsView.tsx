@@ -1,3 +1,4 @@
+import { useScrollReveals } from '../utils/customerMotion';
 import { useBusiness } from '../business';
 import React, { useState } from 'react';
 import {
@@ -44,6 +45,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(bookings[0]?.id || '');
 
+  useScrollReveals(filter + ':' + query, 'bookings');
   const filtered = bookings.filter((b) => {
     if (filter !== 'ALL' && b.status !== filter) return false;
     if (query.trim()) {
@@ -117,7 +119,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
               const isSelected = selected?.id === bk.id;
               return (
                 <button
-                  key={bk.id}
+                  data-reveal="bookings" key={bk.id}
                   onClick={() => setSelectedId(bk.id)}
                   className={`w-full text-left bg-white rounded-2xl border p-4 transition-all cursor-pointer ${
                     isSelected

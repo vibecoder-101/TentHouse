@@ -91,13 +91,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </form>
 
         <section>
-          <div className="section-title">
+          <div data-reveal="page" className="section-title">
             <h2>Browse by category</h2>
             <button onClick={onCheckAvailability}>View all rentals <ArrowRight /></button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-6">
             {categories.filter(cat => cat.active).map(cat => (
-              <button className="collection" key={cat.id} onClick={() => onSelectCategory(cat.id)}>
+              <button data-reveal="page" className="collection" key={cat.id} onClick={() => onSelectCategory(cat.id)}>
                 <div className="aspect-[1.25] overflow-hidden rounded-xl">
                   <ItemMedia categoryId={cat.id} src={cat.image} alt="" />
                 </div>
@@ -108,13 +108,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
 
         {!!popular.length && <section>
-          <div className="section-title">
+          <div data-reveal="page" className="section-title">
             <h2>Popular rentals</h2>
             <button onClick={() => onNavigate('how-it-works')}>How it works <ArrowRight /></button>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
             {popular.map(item => (
-              <button className="collection text-left" key={item.id} onClick={() => onSelectCategory(item.categoryId)}>
+              <button data-reveal="page" className="collection text-left" key={item.id} onClick={() => onSelectCategory(item.categoryId)}>
                 <div className="aspect-[1.5] bg-[#f3efe9] overflow-hidden rounded-xl">
                   <ItemMedia src={item.image} alt="" categoryId={item.categoryId} />
                 </div>
@@ -126,13 +126,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>}
 
         <section>
-          <div className="section-title">
+          <div data-reveal="page" className="section-title">
             <h2>Our branches</h2>
             <button onClick={() => onNavigate('locations')}>Branch details <ArrowRight /></button>
           </div>
           <div className="grid md:grid-cols-3 gap-6">
             {LOCATIONS.map(loc => (
-              <button key={loc.id} className="text-left border-t border-black/15 pt-4 hover:underline" onClick={() => onSelectLocation(loc.id)}>
+              <button data-reveal="page" key={loc.id} className="text-left border-t border-black/15 pt-4 hover:underline" onClick={() => onSelectLocation(loc.id)}>
                 <strong className="flex justify-between">{loc.name}<ArrowRight size={19} /></strong>
                 <span className="block text-sm mt-2">{loc.address}</span>
                 <span className="block text-sm mt-1">{loc.hours}</span>

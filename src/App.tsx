@@ -1,3 +1,4 @@
+import { changePage, useScrollReveals } from './utils/customerMotion';
 import { useEffect, useState } from 'react';
 import { businessDate, Business, BusinessContext, loadBusiness } from './business';
 import {
@@ -51,10 +52,19 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
   const [maintenance] = useState(INITIAL_MAINTENANCE);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
 
+  useScrollReveals(view);
+
   const navigate = (next: AppView, category: string | null = null) => {
-    setPreselectedCategory(category);
-    setView(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const update = () => {
+      setPreselectedCategory(category);
+      setView(next);
+    };
+    if (next === 'admin' || view === 'admin' || next === view) {
+      update();
+      window.scrollTo({ top: 0, behavior: next === view ? 'auto' : 'instant' });
+      return;
+    }
+    changePage(update);
   };
 
   const handleSelectCategory = (categoryId: string) => {
@@ -168,7 +178,7 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
   ).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF9F4]">
+    <div className="customer-site min-h-screen flex flex-col bg-[#FBF9F4]">
       <Navbar
         activeView={view}
         categories={categories}
@@ -176,7 +186,7 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
         onSelectCategory={handleSelectCategory}
         pendingCount={pendingCount}
       />
-      <main className="flex-1">
+      <main className="customer-page flex-1" tabIndex={-1}>
         {view === 'home' && (
           <HomeView
             search={search}

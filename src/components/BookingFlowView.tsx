@@ -1,3 +1,4 @@
+import { changePage, useScrollReveals } from '../utils/customerMotion';
 import { useBusiness } from '../business';
 import React, { useMemo, useState } from 'react';
 import {
@@ -65,6 +66,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   const activeItems = useMemo(() => items.filter((i) => i.active), [items]);
 
   const [step, setStep] = useState<Step>('select');
+  useScrollReveals(step + ':' + selectedCategoryFilter, 'catalog');
+  const goToStep = (next: Step) => changePage(() => setStep(next));
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [preferredMethod, setOutboundMethod] = useState<OutboundMethod>('DELIVERY');
   const [returnMethod, setReturnMethod] = useState<ReturnMethod>('SHOP_COLLECTION');
@@ -163,7 +166,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       return;
     }
     setFormError(null);
-    setStep('fulfilment');
+    goToStep('fulfilment');
   };
 
   const handleContinueToReview = () => {
@@ -176,7 +179,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       return;
     }
     setFormError(null);
-    setStep('review');
+    goToStep('review');
   };
 
   const handleFinalSubmit = () => {
@@ -227,9 +230,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
         },
       ],
     };
-    onSubmitBooking(newBooking);
-    setCreatedBooking(newBooking);
-    setStep('submitted');
+    changePage(() => {
+      onSubmitBooking(newBooking);
+      setCreatedBooking(newBooking);
+      setStep('submitted');
+    });
   };
 
   if (step === 'submitted' && createdBooking) {
@@ -285,11 +290,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
-              onClick={() => {
+              onClick={() => changePage(() => {
                 setCreatedBooking(null);
                 setQuantities({});
                 setStep('select');
-              }}
+              })}
               className="w-full sm:w-auto rounded-full border border-[#CFC9BE] bg-white hover:border-[#173E34] px-6 py-3 text-[14px] font-medium text-[#173E34] cursor-pointer"
             >
               Start Another Request
@@ -494,6 +499,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
 
               return (
                 <div
+                  data-reveal="catalog"
                   key={item.id}
                   className={`bg-white rounded-2xl border p-5 flex flex-col sm:flex-row gap-5 transition-colors ${
                     overLimit
@@ -886,7 +892,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => setStep('select')}
+                    onClick={() => goToStep('select')}
                     className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[13.5px] font-medium hover:bg-[#FBF9F4] cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
@@ -904,7 +910,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => setStep('fulfilment')}
+                    onClick={() => goToStep('fulfilment')}
                     className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[13.5px] font-medium hover:bg-[#FBF9F4] cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />

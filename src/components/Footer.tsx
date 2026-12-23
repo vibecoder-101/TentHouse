@@ -11,7 +11,7 @@ interface FooterProps {
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   const { profile, locations, canManage } = useBusiness();
   return (
-    <footer className="bg-[#173E34] text-white mt-16 w-full">
+    <footer data-reveal="page" className="bg-[#173E34] text-white mt-16 w-full">
       <div className="w-full px-6 sm:px-10 lg:px-14 xl:px-16 2xl:px-24 py-14 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
         <div className="space-y-4">
           <Logo dark />

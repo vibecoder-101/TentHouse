@@ -48,7 +48,7 @@ export const LocationsView: React.FC<LocationsViewProps> = ({
         const hasStock = stocked.length > 0;
         return (
           <div
-            key={loc.id}
+            data-reveal="page" key={loc.id}
             className="bg-white rounded-[22px] border border-[#EAE5DC] p-7 flex flex-col justify-between card-hover"
           >
             <div>
@@ -126,7 +126,7 @@ export const HowItWorksView: React.FC<{ onBookNow: () => void }> = ({ onBookNow 
         const Icon = [MapPin, CheckCircle2, Truck, ShieldCheck][index] || CheckCircle2;
         return (
         <div
-          key={index}
+          data-reveal="page" key={index}
           className="bg-white rounded-2xl border border-[#EAE5DC] p-6 flex items-start gap-5"
         >
           <div className="w-12 h-12 rounded-2xl bg-[#FBF9F4] border border-[#EAE5DC] flex items-center justify-center shrink-0 text-[#173E34]">
@@ -181,7 +181,7 @@ export const AboutView: React.FC<{ onBookNow: () => void; categoryCount: number;
             { num: `${categoryCount}`, label: 'Rental Categories' },
             { num: `${itemCount}`, label: 'Active Items' },
           ].map((s) => (
-            <div key={s.label} className="bg-white rounded-2xl border border-[#EAE5DC] p-4">
+            <div data-reveal="page" key={s.label} className="bg-white rounded-2xl border border-[#EAE5DC] p-4">
               <div className="text-[26px] font-extrabold text-[#173E34] tabular-nums">
                 {s.num}
               </div>
@@ -197,7 +197,7 @@ export const AboutView: React.FC<{ onBookNow: () => void; categoryCount: number;
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>
-      <div className="rounded-[24px] overflow-hidden border border-[#EAE5DC] shadow-md aspect-[4/3]">
+      <div data-reveal="page" className="rounded-[24px] overflow-hidden border border-[#EAE5DC] shadow-md aspect-[4/3]">
         <img
           src={profile.aboutPhoto}
           alt="Tent house wedding setup"
