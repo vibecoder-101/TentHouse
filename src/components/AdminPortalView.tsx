@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   MapPin,
   PackagePlus,
+  PanelsTopLeft,
   Search,
   ToggleLeft,
   ToggleRight,
@@ -23,13 +24,10 @@ import {
   AdminTab,
   AuditLogEntry,
   Booking,
-  ItemUnit,
-  LocationInventoryRecord,
   MaintenanceTask,
-  RentalCategory,
-  RentalItem,
 } from '../types';
-import { LOCATIONS } from '../data/mockData';
+import { businessDate, Business, BusinessContext, loadBusiness } from '../business';
+import { WebsiteEditor, RecordEditor, EditorTarget } from './BusinessEditors';
 import { computeItemAvailability, formatCurrency, UNIT_LABELS } from '../utils/availability';
 import { Logo } from './Logo';
 import { StatusBadge } from './StatusBadge';
@@ -37,78 +35,99 @@ import { ItemMedia } from './ItemMedia';
 
 interface AdminPortalViewProps {
   bookings: Booking[];
-  categories: RentalCategory[];
-  items: RentalItem[];
-  inventory: LocationInventoryRecord[];
   maintenance: MaintenanceTask[];
   auditLogs: AuditLogEntry[];
   onApprove: (bookingId: string) => void;
   onReject: (bookingId: string, reason: string) => void;
-  onAddCategory: (cat: RentalCategory) => void;
-  onToggleCategory: (categoryId: string) => void;
-  onAddItem: (item: RentalItem, stockByLocation: Record<string, number>) => void;
-  onToggleItem: (itemId: string) => void;
-  onUpdateStock: (locationId: string, itemId: string, onHandQty: number) => void;
-  onExitAdmin: () => void;
+  onExitAdmin: (fresh?: Business) => void;
 }
 
-const CALENDAR_DAYS = [
-  { date: '2026-12-23', label: '23 Dec' },
-  { date: '2026-12-24', label: '24 Dec' },
-  { date: '2026-12-25', label: '25 Dec' },
-  { date: '2026-12-26', label: '26 Dec' },
-  { date: '2026-12-27', label: '27 Dec' },
-  { date: '2026-12-28', label: '28 Dec' },
-];
 
-export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
-  bookings,
-  categories,
-  items,
-  inventory,
-  maintenance,
-  auditLogs,
-  onApprove,
-  onReject,
-  onAddCategory,
-  onToggleCategory,
-  onAddItem,
-  onToggleItem,
-  onUpdateStock,
-  onExitAdmin,
-}) => {
+export function AdminPortalView(props: AdminPortalViewProps) {
+  const [saved, setSaved] = useState<Business>();
+  const [draft, setDraft] = useState<Business>();
+  const [published, setPublished] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const dirty = saved !== draft;
+
+  React.useEffect(() => {
+    let live = true;
+    loadBusiness(true).then(data => {
+      if (live) { setDraft(data); setSaved(data); }
+    }).catch(err => { if (live) setError(err.message); });
+    return () => { live = false; };
+  }, []);
+
+  React.useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  async function publish() {
+    if (!draft || busy) return;
+    if (document.querySelector('.editor input[type=file]:disabled')) {
+      setError('Wait for the photo to finish processing.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const next = await loadBusiness(true, draft);
+      setPublished(true);
+      setSaved(next);
+      setDraft(next);
+    } catch (err) { setError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function exit() {
+    if (dirty && !confirm('Leave without publishing your changes?')) return;
+    setBusy(true);
+    try { props.onExitAdmin(await loadBusiness()); }
+    catch (err) { setError((err as Error).message); setBusy(false); }
+  }
+
+  if (!draft || !saved) return <div className="p-10 text-center">
+    {error || 'Opening staff portal...'}
+    <button className="block mx-auto underline mt-4" onClick={() => props.onExitAdmin()}>Back to site</button>
+  </div>;
+
+  return <BusinessContext.Provider value={draft}>
+    <div ref={node => { if (node) node.inert = busy; }}>
+      <Portal {...props} onExitAdmin={exit} data={draft} change={value => { setDraft(value); setPublished(false); setError(''); }}
+        banner={published && !error ? <div role="status" className="bg-emerald-50 text-emerald-900 text-sm py-3 px-6">
+          Published to the website. <button className="underline ml-2" onClick={exit}>View website</button>
+        </div> : (dirty || error) && <div className="publish">
+          <span className={error ? 'text-red-700 mr-auto' : 'mr-auto'} role="status">{error || 'Unpublished changes'}</span>
+          <button onClick={() => {
+            if (confirm('Discard all unpublished changes?')) { setDraft(saved); setError(''); }
+          }}>Discard</button>
+          <button className="primary" onClick={publish}>{busy ? 'Saving...' : 'Publish changes'}</button>
+        </div>}/>
+    </div>
+  </BusinessContext.Provider>;
+}
+
+function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitAdmin, data, change, banner }:
+  Omit<AdminPortalViewProps, 'onExitAdmin'> & {
+    onExitAdmin: () => void; data: Business; change: (draft: Business) => void; banner: React.ReactNode;
+  }) {
+  const { categories, items, inventory, locations: LOCATIONS } = data;
+  const [target, setTarget] = useState<EditorTarget>();
+  const [calendarStart, setCalendarStart] = useState(() => businessDate());
+  const calendarDays = useMemo(() => Array.from({length: 6}, (_, i) => {
+    const day = new Date(calendarStart + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + i);
+    return { date: day.toISOString().slice(0,10), label: day.toLocaleDateString('en-IN', { day:'numeric', month:'short', timeZone:'UTC' }) };
+  }), [calendarStart]);
   const [tab, setTab] = useState<AdminTab>('catalog');
   const [locationFilter, setLocationFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
-
-  // Add Category Modal state
-  const [showAddCat, setShowAddCat] = useState(false);
-  const [newCatName, setNewCatName] = useState('');
-  const [newCatCode, setNewCatCode] = useState('');
-  const [newCatDesc, setNewCatDesc] = useState('');
-
-  // Add Item Modal state
-  const [showAddItem, setShowAddItem] = useState(false);
-  const [newItemName, setNewItemName] = useState('');
-  const [newItemCode, setNewItemCode] = useState('');
-  const [newItemCatId, setNewItemCatId] = useState(categories[0]?.id || '');
-  const [newItemUnit, setNewItemUnit] = useState<ItemUnit>('units');
-  const [newItemDaily, setNewItemDaily] = useState(500);
-  const [newItemHourly, setNewItemHourly] = useState(120);
-  const [newItemMaterial, setNewItemMaterial] = useState('');
-  const [newItemDesc, setNewItemDesc] = useState('');
-  const [newItemStockVja, setNewItemStockVja] = useState(20);
-  const [newItemStockGnt, setNewItemStockGnt] = useState(15);
-  const [newItemStockHyd, setNewItemStockHyd] = useState(25);
-
-  const showNotice = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3200);
-  };
-
   const scopedBookings = useMemo(
     () =>
       bookings.filter((b) => {
@@ -143,6 +162,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
   ).length;
 
   const navItems: Array<{ id: AdminTab; label: string; icon: React.ElementType; badge?: number }> = [
+    { id: 'website', label: 'Website', icon: PanelsTopLeft },
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog & Items', icon: PackagePlus, badge: items.filter((i) => i.active).length },
     { id: 'bookings', label: 'Bookings', icon: ClipboardList, badge: pendingApprovals.length },
@@ -160,61 +180,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
     setRejectReason('');
   };
 
-  const handleCreateCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCatName.trim()) return;
-    const cat: RentalCategory = {
-      id: `cat-custom-${Date.now()}`,
-      code: (newCatCode.trim() || newCatName.slice(0, 3)).toUpperCase(),
-      name: newCatName.trim(),
-      shortDesc: newCatDesc.trim() || 'Custom event rental category added by admin.',
-      image: '',
-      active: true,
-    };
-    onAddCategory(cat);
-    setNewCatName('');
-    setNewCatCode('');
-    setNewCatDesc('');
-    setShowAddCat(false);
-    showNotice(`Category "${cat.name}" is now live on the customer site!`);
-  };
-
-  const handleCreateItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newItemName.trim()) return;
-    const item: RentalItem = {
-      id: `item-custom-${Date.now()}`,
-      code: (newItemCode.trim() || `ITM-${Math.floor(10 + Math.random() * 89)}`).toUpperCase(),
-      categoryId: newItemCatId || categories[0]?.id || 'cat-tents',
-      name: newItemName.trim(),
-      shortDesc: newItemDesc.trim() || 'Event-ready rental item managed by admin.',
-      description:
-        newItemDesc.trim() ||
-        'Added directly via Admin Catalog Manager and immediately available for customer bookings.',
-      image: '',
-      unit: newItemUnit,
-      dailyRate: Math.max(0, Number(newItemDaily) || 0),
-      hourlyRate: Math.max(0, Number(newItemHourly) || 0),
-      material: newItemMaterial.trim() || 'Commercial Event Grade',
-      popular: true,
-      active: true,
-    };
-    onAddItem(item, {
-      'loc-vja': Math.max(0, Number(newItemStockVja) || 0),
-      'loc-gnt': Math.max(0, Number(newItemStockGnt) || 0),
-      'loc-hyd': Math.max(0, Number(newItemStockHyd) || 0),
-    });
-    setNewItemName('');
-    setNewItemCode('');
-    setNewItemMaterial('');
-    setNewItemDesc('');
-    setShowAddItem(false);
-    showNotice(`Item "${item.name}" added and live across all 3 branches!`);
-  };
-
   return (
-    <div className="min-h-screen flex bg-[#F5F7FA] text-[#202B36]">
-      {/* Fixed Navy Sidebar */}
+    <div className="staff min-h-screen flex bg-[#f7f8f5] text-[#202B36]">
       <aside className="hidden lg:flex w-64 shrink-0 bg-[#14243A] text-white flex-col justify-between p-4 sticky top-0 h-screen">
         <div>
           <div className="px-2 py-3 mb-4 border-b border-white/10">
@@ -229,7 +196,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               return (
                 <button
                   key={item.id}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => { setTab(item.id); window.scrollTo(0,0); }}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#1D3553] text-white shadow-sm'
@@ -280,7 +247,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
               onChange={(e) => setLocationFilter(e.target.value)}
               className="h-9 rounded-lg border border-[#D7E0E8] bg-[#F8FAFC] px-3 text-[13px] font-semibold text-[#14243A]"
             >
-              <option value="ALL">All Locations (3)</option>
+              <option value="ALL">All locations ({LOCATIONS.length})</option>
               {LOCATIONS.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name} ({l.code})
@@ -310,40 +277,31 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           ))}
         </div>
 
-        <main className="p-5 sm:p-8 space-y-6 w-full">
-          {toast && (
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-[13.5px] font-medium text-emerald-800 flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              {toast}
-            </div>
-          )}
-
+        {banner}
+        <main className="p-4 sm:p-8 space-y-6 w-full">
+          {tab === 'website' && <WebsiteEditor profile={data.profile} change={profile => change({...data,profile})}/>}
           {/* LIVE CATALOG & ITEM MANAGER */}
           {tab === 'catalog' && (
             <div className="space-y-6">
               <div className="bg-white rounded-xl border border-[#D7E0E8] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-[17px] font-bold text-[#14243A]">
-                    Dynamic Tent House Catalog
+                    Rental catalog
                   </h2>
                   <p className="text-[13px] text-[#5B6877] mt-0.5">
-                    Add any category or rental item (chairs, tents, generators, utensils, decor)
-                    and it immediately updates the customer storefront.
+                    Edit categories, prices and photos. Publish changes to update the website.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2.5 shrink-0">
                   <button
-                    onClick={() => setShowAddCat(true)}
+                    onClick={() => setTarget({kind:'categories'})}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#14243A] text-[#14243A] hover:bg-[#14243A]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
                   >
                     <FolderPlus className="w-4 h-4" />
                     Add Category
                   </button>
                   <button
-                    onClick={() => {
-                      setNewItemCatId(categories[0]?.id || '');
-                      setShowAddItem(true);
-                    }}
+                    onClick={() => setTarget({kind:'items'})}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[#14243A] hover:bg-[#1D3553] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
                   >
                     <PackagePlus className="w-4 h-4" />
@@ -357,7 +315,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 <h3 className="text-[14px] font-bold text-[#14243A] mb-3">
                   Categories ({categories.length})
                 </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
                   {categories.map((cat) => (
                     <div
                       key={cat.id}
@@ -380,8 +338,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                           </div>
                         </div>
                       </div>
-                      <button
-                        onClick={() => onToggleCategory(cat.id)}
+                      <button className="edit-link ml-auto" aria-label={'Edit ' + cat.name} onClick={() => setTarget({kind:'categories',id:cat.id})}>Edit</button>
+                      <button onClick={() => change({...data, categories: categories.map(c => c.id === cat.id ? {...c,active:!c.active} : c)})}
                         className="text-[#14243A] cursor-pointer shrink-0"
                         title={cat.active ? 'Hide from storefront' : 'Show on storefront'}
                       >
@@ -403,7 +361,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                     All Rental Items ({items.length})
                   </h3>
                   <span className="text-[12px] text-[#5B6877]">
-                    Active items appear live in customer booking flow
+                    Hidden categories also hide their items
                   </span>
                 </div>
                 <div className="overflow-x-auto">
@@ -453,8 +411,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                               {formatCurrency(item.hourlyRate)}
                             </td>
                             <td className="px-4 py-3 text-center">
-                              <button
-                                onClick={() => onToggleItem(item.id)}
+                              <button className="edit-link mr-3" aria-label={'Edit ' + item.name} onClick={() => setTarget({kind:'items',id:item.id})}>Edit</button>
+                              <button onClick={() => change({...data, items: items.map(i => i.id === item.id ? {...i,active:!i.active} : i)})}
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
                                   item.active
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
@@ -673,16 +631,18 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 <h2 className="text-[16px] font-bold text-[#14243A]">
                   Availability Matrix —{' '}
                   {locationFilter === 'ALL'
-                    ? 'Vijayawada'
+                    ? LOCATIONS[0].name
                     : LOCATIONS.find((l) => l.id === locationFilter)?.name}
                 </h2>
+                <label className="text-sm">Starting on <input type="date" className="border p-1 rounded-lg" value={calendarStart}
+                  onChange={e => { if (e.target.value && e.target.validity.valid) setCalendarStart(e.target.value); }} /></label>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
                   <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Item</th>
-                      {CALENDAR_DAYS.map((d) => (
+                      {calendarDays.map((d) => (
                         <th key={d.date} className="text-center px-3 py-3 font-semibold tabular-nums">
                           {d.label}
                         </th>
@@ -690,8 +650,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EEF2F6]">
-                    {items.slice(0, 8).map((item) => {
-                      const targetLoc = locationFilter === 'ALL' ? 'loc-vja' : locationFilter;
+                    {items.map((item) => {
+                      const targetLoc = locationFilter === 'ALL' ? LOCATIONS[0].id : locationFilter;
                       return (
                         <tr key={item.id}>
                           <td className="px-5 py-3 font-semibold text-[#14243A] whitespace-nowrap">
@@ -700,7 +660,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                               ({UNIT_LABELS[item.unit].plural})
                             </span>
                           </td>
-                          {CALENDAR_DAYS.map((d) => {
+                          {calendarDays.map((d) => {
                             const startMs = new Date(`${d.date}T00:00:00`).getTime();
                             const endMs = startMs + 24 * 60 * 60 * 1000;
                             const res = computeItemAvailability(
@@ -741,7 +701,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
             <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#D7E0E8]">
                 <h2 className="text-[16px] font-bold text-[#14243A]">
-                  Branch Stock Ledger (Editable)
+                  Branch stock
                 </h2>
               </div>
               <div className="overflow-x-auto">
@@ -769,27 +729,18 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                               ({item ? UNIT_LABELS[item.unit].plural : ''})
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <input
-                              type="number"
-                              min={0}
-                              value={r.onHandQty}
-                              onChange={(e) =>
-                                onUpdateStock(
-                                  r.locationId,
-                                  r.itemId,
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-24 h-8 rounded-lg border border-[#D7E0E8] px-2 text-right font-bold text-[#14243A] tabular-nums"
-                            />
-                          </td>
-                          <td className="px-4 py-2.5 text-right text-amber-700 font-semibold tabular-nums">
-                            {r.maintenanceQty}
-                          </td>
-                          <td className="px-4 py-2.5 text-right text-[#5B6877] tabular-nums">
-                            {r.adminBlockQty}
-                          </td>
+                          {(['onHandQty','maintenanceQty','adminBlockQty'] as const).map(key => {
+                            const label = { onHandQty:'Stock', maintenanceQty:'Maintenance', adminBlockQty:'Blocked' }[key];
+                            return <td key={key} className="px-4 py-2.5 text-right">
+                              <input type="number" min={0} step={1}
+                                aria-label={label + ' at ' + LOCATIONS.find(l => l.id === r.locationId)?.name + ' for ' + item?.name}
+                                value={r[key]}
+                                onChange={e => change({...data, inventory: inventory.map(record => record === r ?
+                                  {...record, [key]: Math.max(0, Math.floor(Number(e.target.value)))} : record)})}
+                                className="w-24 h-8 rounded-lg border border-[#D7E0E8] px-2 text-right font-bold text-[#14243A] tabular-nums"
+                              />
+                            </td>;
+                          })}
                         </tr>
                       );
                     })}
@@ -830,7 +781,8 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
           )}
 
           {/* LOCATIONS */}
-          {tab === 'locations' && (
+          {tab === 'locations' && <>
+            <button className="primary" onClick={() => setTarget({kind:'locations'})}>Add branch</button>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {LOCATIONS.map((loc) => (
                 <div key={loc.id} className="bg-white rounded-xl border border-[#D7E0E8] p-5 space-y-2">
@@ -840,10 +792,16 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                   <h3 className="text-[18px] font-bold text-[#14243A]">{loc.name}</h3>
                   <p className="text-[13px] text-[#5B6877]">{loc.address}</p>
                   <p className="text-[12.5px] text-[#4A5568]">{loc.hours}</p>
+                  <p className="text-sm">{loc.phone}</p>
+                  <p className="text-sm break-all">{loc.email}</p>
+                  <div className="flex justify-between pt-2 text-sm">
+                    <span>{loc.active ? 'Visible' : 'Hidden'}</span>
+                    <button className="edit-link" aria-label={'Edit ' + loc.name} onClick={() => setTarget({kind:'locations',id:loc.id})}>Edit branch</button>
+                  </div>
                 </div>
               ))}
             </div>
-          )}
+          </>}
 
           {/* AUDIT */}
           {tab === 'audit' && (
@@ -852,7 +810,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
                 <h2 className="text-[16px] font-bold text-[#14243A]">Audit Log</h2>
               </div>
               <div className="divide-y divide-[#EEF2F6]">
-                {auditLogs.map((log) => (
+                {[...(data.history || []), ...auditLogs].map((log) => (
                   <div
                     key={log.id}
                     className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px]"
@@ -876,252 +834,7 @@ export const AdminPortalView: React.FC<AdminPortalViewProps> = ({
         </main>
       </div>
 
-      {/* Add Category Modal */}
-      {showAddCat && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateCategory}
-            className="bg-white rounded-2xl border border-[#D7E0E8] shadow-xl max-w-md w-full p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[18px] font-bold text-[#14243A]">Add Rental Category</h3>
-              <button
-                type="button"
-                onClick={() => setShowAddCat(false)}
-                className="p-1 text-[#5B6877] hover:text-[#14243A] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div>
-              <label className="block text-[12.5px] font-medium text-[#5B6877] mb-1">
-                Category Name *
-              </label>
-              <input
-                required
-                value={newCatName}
-                onChange={(e) => setNewCatName(e.target.value)}
-                placeholder="e.g., Generators & Power"
-                className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px]"
-              />
-            </div>
-            <div>
-              <label className="block text-[12.5px] font-medium text-[#5B6877] mb-1">
-                Short Code
-              </label>
-              <input
-                value={newCatCode}
-                onChange={(e) => setNewCatCode(e.target.value)}
-                placeholder="e.g., GEN"
-                className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px] uppercase"
-              />
-            </div>
-            <div>
-              <label className="block text-[12.5px] font-medium text-[#5B6877] mb-1">
-                Description
-              </label>
-              <textarea
-                rows={2}
-                value={newCatDesc}
-                onChange={(e) => setNewCatDesc(e.target.value)}
-                placeholder="Brief summary shown to customers..."
-                className="w-full rounded-lg border border-[#D7E0E8] p-2.5 text-[13.5px]"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAddCat(false)}
-                className="px-4 py-2 rounded-lg border border-[#D7E0E8] text-[13px] font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-[#14243A] hover:bg-[#1D3553] text-white text-[13px] font-semibold cursor-pointer"
-              >
-                Save Category
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Add Rental Item Modal */}
-      {showAddItem && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <form
-            onSubmit={handleCreateItem}
-            className="bg-white rounded-2xl border border-[#D7E0E8] shadow-xl max-w-lg w-full p-6 space-y-4 max-h-[92vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[18px] font-bold text-[#14243A]">Add New Rental Item</h3>
-              <button
-                type="button"
-                onClick={() => setShowAddItem(false)}
-                className="p-1 text-[#5B6877] hover:text-[#14243A] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Item Name *
-                </label>
-                <input
-                  required
-                  value={newItemName}
-                  onChange={(e) => setNewItemName(e.target.value)}
-                  placeholder="e.g., Red Carpet Roll"
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px]"
-                />
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Item Code
-                </label>
-                <input
-                  value={newItemCode}
-                  onChange={(e) => setNewItemCode(e.target.value)}
-                  placeholder="e.g., DEC-05"
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px] uppercase"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Category
-                </label>
-                <select
-                  value={newItemCatId}
-                  onChange={(e) => setNewItemCatId(e.target.value)}
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px]"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Rental Unit
-                </label>
-                <select
-                  value={newItemUnit}
-                  onChange={(e) => setNewItemUnit(e.target.value as ItemUnit)}
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px]"
-                >
-                  <option value="pcs">Pieces (pcs)</option>
-                  <option value="sets">Sets (sets)</option>
-                  <option value="units">Units (units)</option>
-                  <option value="sqft">Square Feet (sq.ft.)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Daily Rate (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={newItemDaily}
-                  onChange={(e) => setNewItemDaily(Number(e.target.value))}
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px] tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                  Hourly Rate (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={newItemHourly}
-                  onChange={(e) => setNewItemHourly(Number(e.target.value))}
-                  className="w-full h-10 rounded-lg border border-[#D7E0E8] px-3 text-[13.5px] tabular-nums"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                Opening Stock per Branch ({UNIT_LABELS[newItemUnit].plural})
-              </label>
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <span className="text-[11px] text-[#5B6877]">Vijayawada</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={newItemStockVja}
-                    onChange={(e) => setNewItemStockVja(Number(e.target.value))}
-                    className="w-full h-9 rounded-lg border border-[#D7E0E8] px-2.5 text-[13px] tabular-nums"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-[#5B6877]">Guntur</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={newItemStockGnt}
-                    onChange={(e) => setNewItemStockGnt(Number(e.target.value))}
-                    className="w-full h-9 rounded-lg border border-[#D7E0E8] px-2.5 text-[13px] tabular-nums"
-                  />
-                </div>
-                <div>
-                  <span className="text-[11px] text-[#5B6877]">Hyderabad</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={newItemStockHyd}
-                    onChange={(e) => setNewItemStockHyd(Number(e.target.value))}
-                    className="w-full h-9 rounded-lg border border-[#D7E0E8] px-2.5 text-[13px] tabular-nums"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[12px] font-medium text-[#5B6877] mb-1">
-                Description
-              </label>
-              <textarea
-                rows={2}
-                value={newItemDesc}
-                onChange={(e) => setNewItemDesc(e.target.value)}
-                placeholder="Material, dimensions, or setup details..."
-                className="w-full rounded-lg border border-[#D7E0E8] p-2.5 text-[13.5px]"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAddItem(false)}
-                className="px-4 py-2 rounded-lg border border-[#D7E0E8] text-[13px] font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-[#14243A] hover:bg-[#1D3553] text-white text-[13px] font-semibold cursor-pointer"
-              >
-                Publish Item Live
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
+      {target && <RecordEditor target={target} data={data} close={() => setTarget(undefined)} apply={change}/>}
       {/* Reject Reason Modal */}
       {rejectModalId && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">

@@ -1,19 +1,14 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { businessDate, Business, BusinessContext, loadBusiness } from './business';
 import {
   AppView,
   AuditLogEntry,
   AvailabilitySearchState,
   Booking,
-  LocationInventoryRecord,
-  RentalCategory,
-  RentalItem,
 } from './types';
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BOOKINGS,
-  INITIAL_CATEGORIES,
-  INITIAL_INVENTORY,
-  INITIAL_ITEMS,
   INITIAL_MAINTENANCE,
 } from './data/mockData';
 import { Navbar } from './components/Navbar';
@@ -25,100 +20,50 @@ import { AboutView, HowItWorksView, LocationsView } from './components/InfoViews
 import { AdminPortalView } from './components/AdminPortalView';
 
 export function App() {
+  const [data, setData] = useState<Business>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    loadBusiness().then(result => { if (live) setData(result); })
+      .catch(err => { if (live) setError(err.message); });
+    return () => { live = false; };
+  }, []);
+  if (!data) return <div className="p-10 text-center" role="status">{error || 'Loading rentals...'}
+    {error && <button className="block mx-auto mt-3 underline" onClick={() => location.reload()}>Try again</button>}
+  </div>;
+  return <BusinessContext.Provider value={data}><Store data={data} onChange={setData} /></BusinessContext.Provider>;
+}
+
+function Store({data, onChange}: {data: Business; onChange: (data: Business) => void}) {
+  const { categories, items, inventory, locations, profile } = data;
+  useEffect(() => { document.title = profile.name + ' \u2014 ' + profile.tagline; }, [profile]);
   const [view, setView] = useState<AppView>('home');
-  const [search, setSearch] = useState<AvailabilitySearchState>({
-    locationId: 'loc-vja',
+  const [search, setSearch] = useState<AvailabilitySearchState>(() => ({
+    locationId: locations[0].id,
     rentalMode: 'FULL_DAY',
-    fromDate: '2026-12-24',
+    fromDate: businessDate(1),
     fromTime: '10:00',
-    toDate: '2026-12-27',
+    toDate: businessDate(4),
     toTime: '18:00',
-  });
+  }));
   const [preselectedCategory, setPreselectedCategory] = useState<string | null>(null);
-  const [categories, setCategories] = useState<RentalCategory[]>(INITIAL_CATEGORIES);
-  const [items, setItems] = useState<RentalItem[]>(INITIAL_ITEMS);
   const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
-  const [inventory, setInventory] = useState<LocationInventoryRecord[]>(INITIAL_INVENTORY);
   const [maintenance] = useState(INITIAL_MAINTENANCE);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
 
-  const navigate = (next: AppView) => {
+  const navigate = (next: AppView, category: string | null = null) => {
+    setPreselectedCategory(category);
     setView(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleSelectCategory = (categoryId: string) => {
-    setPreselectedCategory(categoryId);
-    navigate('booking');
+    navigate('booking', categoryId);
   };
 
   const handleSelectLocation = (locationId: string) => {
     setSearch((prev) => ({ ...prev, locationId }));
     navigate('booking');
-  };
-
-  const handleAddCategory = (cat: RentalCategory) => {
-    setCategories((prev) => [...prev, cat]);
-    setAuditLogs((prev) => [
-      {
-        id: `aud-${Date.now()}`,
-        timestamp: '22 Dec 2026, 09:20 PM',
-        actor: 'Super Admin',
-        role: 'SUPER_ADMIN',
-        locationId: 'ALL',
-        action: 'CATEGORY_CREATED',
-        entity: cat.code,
-        details: `Created new rental category "${cat.name}".`,
-      },
-      ...prev,
-    ]);
-  };
-
-  const handleToggleCategory = (categoryId: string) => {
-    setCategories((prev) =>
-      prev.map((c) => (c.id === categoryId ? { ...c, active: !c.active } : c))
-    );
-  };
-
-  const handleAddItem = (item: RentalItem, stockByLocation: Record<string, number>) => {
-    setItems((prev) => [item, ...prev]);
-    setInventory((prev) => [
-      ...prev,
-      ...Object.entries(stockByLocation).map(([locationId, onHandQty]) => ({
-        locationId,
-        itemId: item.id,
-        onHandQty,
-        maintenanceQty: 0,
-        adminBlockQty: 0,
-      })),
-    ]);
-    setAuditLogs((prev) => [
-      {
-        id: `aud-${Date.now()}`,
-        timestamp: '22 Dec 2026, 09:22 PM',
-        actor: 'Super Admin',
-        role: 'SUPER_ADMIN',
-        locationId: 'ALL',
-        action: 'ITEM_CREATED',
-        entity: item.code,
-        details: `Added "${item.name}" (${item.unit}) to live catalog across 3 branches.`,
-      },
-      ...prev,
-    ]);
-  };
-
-  const handleToggleItem = (itemId: string) => {
-    setItems((prev) =>
-      prev.map((i) => (i.id === itemId ? { ...i, active: !i.active } : i))
-    );
-  };
-
-  const handleUpdateStock = (locationId: string, itemId: string, onHandQty: number) => {
-    setInventory((prev) =>
-      prev.map((r) =>
-        r.locationId === locationId && r.itemId === itemId ? { ...r, onHandQty } : r
-      )
-    );
   };
 
   const handleCreateBooking = (newBooking: Booking) => {
@@ -146,7 +91,7 @@ export function App() {
     action: string,
     note?: string
   ) => {
-    const ts = '22 Dec 2026, 09:25 PM';
+    const ts = new Date().toLocaleString('en-IN');
     setBookings((prev) =>
       prev.map((b) =>
         b.id === bookingId
@@ -184,9 +129,6 @@ export function App() {
     return (
       <AdminPortalView
         bookings={bookings}
-        categories={categories}
-        items={items}
-        inventory={inventory}
         maintenance={maintenance}
         auditLogs={auditLogs}
         onApprove={(id) =>
@@ -209,12 +151,14 @@ export function App() {
             reason
           )
         }
-        onAddCategory={handleAddCategory}
-        onToggleCategory={handleToggleCategory}
-        onAddItem={handleAddItem}
-        onToggleItem={handleToggleItem}
-        onUpdateStock={handleUpdateStock}
-        onExitAdmin={() => navigate('home')}
+        onExitAdmin={(fresh) => {
+          if (fresh) {
+            onChange(fresh);
+            if (!fresh.locations.some(l => l.id === search.locationId))
+              setSearch(prev => ({ ...prev, locationId: fresh.locations[0].id }));
+          }
+          navigate('home');
+        }}
       />
     );
   }
@@ -224,7 +168,7 @@ export function App() {
   ).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F5]">
+    <div className="min-h-screen flex flex-col bg-[#FBF9F4]">
       <Navbar
         activeView={view}
         categories={categories}
@@ -239,10 +183,7 @@ export function App() {
             categories={categories}
             items={items}
             onChangeSearch={setSearch}
-            onCheckAvailability={() => {
-              setPreselectedCategory(null);
-              navigate('booking');
-            }}
+            onCheckAvailability={() => navigate('booking')}
             onSelectCategory={handleSelectCategory}
             onSelectLocation={handleSelectLocation}
             onNavigate={navigate}
@@ -256,7 +197,8 @@ export function App() {
             onChangeSearch={setSearch}
             inventory={inventory}
             bookings={bookings}
-            initialCategoryId={preselectedCategory}
+            selectedCategoryFilter={preselectedCategory ?? 'ALL'}
+            setSelectedCategoryFilter={setPreselectedCategory}
             onSubmitBooking={handleCreateBooking}
             onViewMyBookings={() => navigate('my-bookings')}
           />

@@ -48,6 +48,7 @@ export type AppView =
   | 'admin';
 
 export type AdminTab =
+  | 'website'
   | 'dashboard'
   | 'catalog'
   | 'bookings'

@@ -1,66 +1,17 @@
-import React from 'react';
-
-interface LogoProps {
-  compact?: boolean;
-  dark?: boolean;
-}
-
-export const Logo: React.FC<LogoProps> = ({ compact = false, dark = false }) => {
-  const strokeColor = dark ? '#FFFFFF' : '#14243A';
-  const textColor = dark ? 'text-white' : 'text-[#14243A]';
-  const subColor = dark ? 'text-slate-300' : 'text-[#4A5568]';
-
+import { useBusiness } from '../business';
+export function Logo({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
+  const {profile} = useBusiness();
   return (
-    <div className="inline-flex items-center gap-2.5 select-none">
-      {/* Minimalist architectural pavilion/tent line-art icon */}
-      <svg
-        width="36"
-        height="36"
-        viewBox="0 0 36 36"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="shrink-0"
-        aria-hidden="true"
-      >
-        <path
-          d="M18 5L4 16H32L18 5Z"
-          stroke={strokeColor}
-          strokeWidth="1.9"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M8 16V29M28 16V29"
-          stroke={strokeColor}
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-        <path
-          d="M5 29H31"
-          stroke={strokeColor}
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-        <path
-          d="M13 29V22.5C13 20.0147 15.2386 18 18 18C20.7614 18 23 20.0147 23 22.5V29"
-          stroke={strokeColor}
-          strokeWidth="1.7"
-          strokeLinecap="round"
-        />
-        <path
-          d="M18 5V2.5"
-          stroke={strokeColor}
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-      </svg>
-      <div className="flex flex-col leading-none">
-        <span className={`font-bold tracking-tight ${compact ? 'text-[17px]' : 'text-[20px]'} ${textColor}`}>
-          Mandap &amp; More
-        </span>
-        <span className={`text-[9.5px] font-semibold tracking-[0.16em] uppercase mt-1 ${subColor}`}>
-          Tent House &amp; Events
-        </span>
-      </div>
-    </div>
+    <span className="flex items-center gap-2.5 select-none">
+      {profile.logo ? <img src={profile.logo} alt="" className="size-11 object-contain"/> : <svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke={dark ? '#efc581' : '#a36d2f'} strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M24 3v5Q16 17 3 19h42Q32 17 24 8M12 19q9-5 12-11 3 6 12 11M6 19v22h6V25m24 0v16h6V19M3 41h42"/>
+        <path d="M6 19q3 12 11 5 7 8 14 0 8 7 11-5M6 36q6-3 9-10m27 10q-6-3-9-10M24 28v5"/>
+        <circle cx="24" cy="35" r="1.5"/>
+      </svg>}
+      <span className={dark ? 'text-white' : 'text-[#173e34]'}>
+        <span className="block max-w-[180px] break-words tracking-tight font-semibold leading-none" style={{fontFamily:'var(--display)',fontSize:compact ? 21 : 24}}>{profile.name}</span>
+        <span className="block text-[9px] font-semibold tracking-[.23em] uppercase mt-1">{profile.tagline}</span>
+      </span>
+    </span>
   );
-};
+}

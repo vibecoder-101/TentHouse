@@ -1,3 +1,4 @@
+import { useBusiness } from '../business';
 import React, { useState, useRef, useEffect } from 'react';
 import { ArrowRight, ChevronDown, Menu, User, X } from 'lucide-react';
 import { AppView, RentalCategory } from '../types';
@@ -19,10 +20,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectCategory,
   pendingCount,
 }) => {
+  const { profile } = useBusiness();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [scrollProgress, setScrollProgress] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const activeCategories = categories.filter((c) => c.active);
@@ -38,46 +38,33 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   useEffect(() => {
-    const onScroll = () => {
-      const y = window.scrollY;
-      setScrolled(y > 24);
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-      setScrollProgress(docHeight > 0 ? Math.min(100, (y / docHeight) * 100) : 0);
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDropdownOpen(false);
+        setMobileOpen(false);
+      }
     };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [activeView]);
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, []);
 
   return (
-    <header
-      className={`sticky top-0 z-40 transition-all duration-300 ${
-        scrolled
-          ? 'bg-white/92 backdrop-blur-lg border-b border-[#EAE5DC] shadow-[0_6px_24px_-14px_rgba(20,36,58,0.12)]'
-          : 'bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#EAE5DC]/70'
-      }`}
-    >
-      <div
-        className="absolute top-0 left-0 h-[2.5px] bg-gradient-to-r from-[#14243A] via-[#315F91] to-[#0F766E] transition-[width] duration-150 ease-out"
-        style={{ width: `${scrollProgress}%` }}
-        aria-hidden="true"
-      />
-
-      <div className="w-full px-6 sm:px-10 lg:px-14 xl:px-16 2xl:px-24 h-[74px] flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 bg-[#fffdf8] border-b border-[#EAE5DC]">
+      <div className="frame h-[68px] lg:h-[82px] flex items-center justify-between gap-4">
         <button
-          onClick={() => onNavigate('home')}
-          className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#14243A] rounded-lg"
-          aria-label="Mandap & More Home"
+          onClick={() => { setMobileOpen(false); onNavigate('home'); }}
+          className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#173E34] rounded-lg"
+          aria-label={profile.name + ' Home'}
         >
           <Logo />
         </button>
 
         {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-9 text-[14.5px] font-medium text-[#14243A]">
+        <nav className="hidden lg:flex items-center gap-6 xl:gap-9 text-[14.5px] font-medium text-[#173E34]">
           <div className="relative" ref={dropdownRef}>
             <button
-              onClick={() => setDropdownOpen((v) => !v)}
-              className="inline-flex items-center gap-1 hover:text-[#315F91] transition-colors cursor-pointer py-2"
+              aria-expanded={dropdownOpen} onClick={() => setDropdownOpen((v) => !v)}
+              className="inline-flex items-center gap-1 hover:text-[#356B55] transition-colors cursor-pointer py-2"
             >
               Rentals
               <ChevronDown
@@ -95,9 +82,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setDropdownOpen(false);
                       onSelectCategory(cat.id);
                     }}
-                    className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#FAF8F5] transition-colors text-left cursor-pointer"
+                    className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#FBF9F4] transition-colors text-left cursor-pointer"
                   >
-                    <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#FAF8F5] border border-[#EAE5DC] shrink-0">
+                    <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#FBF9F4] border border-[#EAE5DC] shrink-0">
                       <ItemMedia
                         src={cat.image}
                         alt={cat.name}
@@ -106,7 +93,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[#14243A]">
+                      <div className="text-[13.5px] font-semibold text-[#173E34]">
                         {cat.name}
                       </div>
                       <div className="text-[12px] text-[#5B6877] truncate">
@@ -121,7 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       setDropdownOpen(false);
                       onNavigate('booking');
                     }}
-                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-semibold text-[#14243A] hover:bg-[#FAF8F5] cursor-pointer btn-arrow-slide"
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-semibold text-[#173E34] hover:bg-[#FBF9F4] cursor-pointer btn-arrow-slide"
                   >
                     Browse Full Catalog
                     <ArrowRight className="w-4 h-4 arrow-icon" />
@@ -133,24 +120,24 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={() => onNavigate('how-it-works')}
-            className={`hover:text-[#315F91] transition-colors cursor-pointer ${
-              activeView === 'how-it-works' ? 'text-[#315F91] font-semibold' : ''
+            className={`hover:text-[#356B55] transition-colors cursor-pointer ${
+              activeView === 'how-it-works' ? 'text-[#356B55] font-semibold' : ''
             }`}
           >
-            How it Works
+            How it works
           </button>
           <button
             onClick={() => onNavigate('locations')}
-            className={`hover:text-[#315F91] transition-colors cursor-pointer ${
-              activeView === 'locations' ? 'text-[#315F91] font-semibold' : ''
+            className={`hover:text-[#356B55] transition-colors cursor-pointer ${
+              activeView === 'locations' ? 'text-[#356B55] font-semibold' : ''
             }`}
           >
             Locations
           </button>
           <button
             onClick={() => onNavigate('about')}
-            className={`hover:text-[#315F91] transition-colors cursor-pointer ${
-              activeView === 'about' ? 'text-[#315F91] font-semibold' : ''
+            className={`hover:text-[#356B55] transition-colors cursor-pointer ${
+              activeView === 'about' ? 'text-[#356B55] font-semibold' : ''
             }`}
           >
             About
@@ -161,10 +148,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="hidden sm:flex items-center gap-3">
           <button
             onClick={() => onNavigate('my-bookings')}
-            className={`inline-flex items-center gap-2 rounded-full border px-4.5 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-full px-2 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
               activeView === 'my-bookings'
-                ? 'border-[#14243A] bg-[#14243A]/5 text-[#14243A]'
-                : 'border-[#CFC9BE] bg-white/90 text-[#14243A] hover:border-[#14243A] hover:shadow-xs'
+                ? 'border-[#173E34] bg-[#173E34]/5 text-[#173E34]'
+                : 'text-[#173E34] hover:bg-[#173E34]/5'
             }`}
           >
             <User className="w-4 h-4" />
@@ -177,7 +164,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
           <button
             onClick={() => onNavigate('booking')}
-            className="inline-flex items-center gap-2 rounded-full bg-[#14243A] hover:bg-[#1D3553] text-white px-5.5 py-2.5 text-[13.5px] font-semibold transition-all shadow-sm hover:shadow-md cursor-pointer btn-arrow-slide"
+            className="inline-flex items-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-5 py-3 text-[13.5px] font-semibold transition-all shadow-sm hover:shadow-md cursor-pointer btn-arrow-slide"
           >
             Book Now
             <ArrowRight className="w-4 h-4 arrow-icon" />
@@ -186,8 +173,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         <button
           onClick={() => setMobileOpen((v) => !v)}
-          className="lg:hidden p-2 rounded-xl border border-[#EAE5DC] bg-white text-[#14243A] cursor-pointer"
-          aria-label="Toggle menu"
+          className="lg:hidden p-2 rounded-xl border border-[#EAE5DC] bg-white text-[#173E34] cursor-pointer"
+          aria-expanded={mobileOpen} aria-label="Toggle menu"
         >
           {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
         </button>
@@ -202,7 +189,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             { label: 'Locations', view: 'locations' as AppView },
             { label: 'About', view: 'about' as AppView },
             { label: 'My Bookings', view: 'my-bookings' as AppView },
-            { label: 'Admin Console (Manage Items)', view: 'admin' as AppView },
+            { label: 'Staff portal', view: 'admin' as AppView },
           ].map((item) => (
             <button
               key={item.view}
@@ -212,8 +199,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
               className={`w-full text-left px-3 py-2.5 rounded-xl text-[14.5px] font-medium cursor-pointer ${
                 activeView === item.view
-                  ? 'bg-[#FAF8F5] text-[#14243A] font-semibold'
-                  : 'text-[#4A5568] hover:bg-[#FAF8F5]'
+                  ? 'bg-[#FBF9F4] text-[#173E34] font-semibold'
+                  : 'text-[#4A5568] hover:bg-[#FBF9F4]'
               }`}
             >
               {item.label}

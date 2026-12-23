@@ -1,3 +1,4 @@
+import { useBusiness } from '../business';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -22,7 +23,6 @@ import {
   RentalItem,
   ReturnMethod,
 } from '../types';
-import { LOCATIONS } from '../data/mockData';
 import {
   computeItemAvailability,
   formatCurrency,
@@ -40,7 +40,8 @@ interface BookingFlowViewProps {
   onChangeSearch: (next: AvailabilitySearchState) => void;
   inventory: LocationInventoryRecord[];
   bookings: Booking[];
-  initialCategoryId?: string | null;
+  selectedCategoryFilter: string;
+  setSelectedCategoryFilter: (id: string) => void;
   onSubmitBooking: (booking: Booking) => void;
   onViewMyBookings: () => void;
 }
@@ -54,19 +55,18 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   onChangeSearch,
   inventory,
   bookings,
-  initialCategoryId,
+  selectedCategoryFilter,
+  setSelectedCategoryFilter,
   onSubmitBooking,
   onViewMyBookings,
 }) => {
+  const { locations: LOCATIONS, profile } = useBusiness();
   const activeCategories = useMemo(() => categories.filter((c) => c.active), [categories]);
   const activeItems = useMemo(() => items.filter((i) => i.active), [items]);
 
   const [step, setStep] = useState<Step>('select');
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>(
-    initialCategoryId || 'ALL'
-  );
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [outboundMethod, setOutboundMethod] = useState<OutboundMethod>('DELIVERY');
+  const [preferredMethod, setOutboundMethod] = useState<OutboundMethod>('DELIVERY');
   const [returnMethod, setReturnMethod] = useState<ReturnMethod>('SHOP_COLLECTION');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -78,6 +78,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
 
   const selectedLocation = LOCATIONS.find((l) => l.id === search.locationId) || LOCATIONS[0];
+  const outboundMethod = !selectedLocation.supportsDelivery ? 'PICKUP' :
+    !selectedLocation.supportsPickup ? 'DELIVERY' : preferredMethod;
   const windowInfo = useMemo(
     () =>
       normalizeWindow(
@@ -131,7 +133,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   const hasInsufficientStock = selectedItems.some((entry) => entry.qty > entry.avail);
   const subtotal = selectedItems.reduce((sum, entry) => sum + entry.lineTotal, 0);
   const deliveryFee =
-    outboundMethod === 'DELIVERY' ? (returnMethod === 'SHOP_COLLECTION' ? 1200 : 700) : 0;
+    outboundMethod === 'DELIVERY' ? (profile.deliveryFee + (returnMethod === 'SHOP_COLLECTION' ? profile.collectionFee : 0)) : 0;
   const estimatedTotal = subtotal + deliveryFee;
 
   const getStepSize = (unit: RentalItem['unit']) =>
@@ -142,7 +144,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
     setQuantities((prev) => ({ ...prev, [itemId]: clamped }));
   };
 
+  const validWindow = windowInfo.endMs > windowInfo.startMs &&
+    (search.rentalMode === 'FULL_DAY' || Boolean(search.fromTime && search.toTime));
+
   const handleContinueToFulfilment = () => {
+    if (!validWindow) {
+      setFormError('Choose valid dates and an end time after the start.');
+      return;
+    }
     if (selectedItems.length === 0) {
       setFormError('Select at least one rental item to continue.');
       return;
@@ -176,8 +185,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       return;
     }
     setFormError(null);
-    const num = `MM-2026-${Math.floor(1050 + Math.random() * 890)}`;
-    const nowLabel = '22 Dec 2026, 09:15 PM';
+    const num = `${profile.name.split(/\s+/).map(word => word[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase() || 'EV'}-${new Date().getFullYear()}-${Math.floor(1050 + Math.random() * 890)}`;
+    const nowLabel = new Date().toLocaleString('en-IN');
     const newBooking: Booking = {
       id: `bk-${Date.now()}`,
       bookingNumber: num,
@@ -205,7 +214,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       subtotal,
       deliveryFee,
       estimatedTotal,
-      approvalDueAt: '23 Dec 2026, 09:00 PM',
+      approvalDueAt: new Date(Date.now() + 86400000).toLocaleString('en-IN'),
       customerNote: customerNote.trim() || undefined,
       createdAt: nowLabel,
       timeline: [
@@ -233,35 +242,35 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
           <div className="flex justify-center mb-3">
             <StatusBadge status={createdBooking.status} size="md" />
           </div>
-          <h1 className="text-[28px] sm:text-[32px] font-bold text-[#14243A] tracking-tight">
+          <h1 className="text-[28px] sm:text-[32px] font-bold text-[#173E34] tracking-tight">
             Request Submitted
           </h1>
           <p className="mt-2 text-[15px] text-[#5B6877] max-w-lg mx-auto">
             Your event rental request is{' '}
-            <strong className="text-[#14243A]">awaiting branch approval</strong>. It is not
+            <strong className="text-[#173E34]">awaiting branch approval</strong>. It is not
             confirmed yet — the {selectedLocation.name} team will review your hold shortly.
           </p>
 
-          <div className="mt-7 bg-[#FAF8F5] rounded-2xl border border-[#EAE5DC] p-5 text-left grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13.5px]">
+          <div className="mt-7 bg-[#FBF9F4] rounded-2xl border border-[#EAE5DC] p-5 text-left grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13.5px]">
             <div>
               <span className="text-[#5B6877] block text-[12px]">Booking Reference</span>
-              <span className="font-bold text-[#14243A] text-[15px] tabular-nums">
+              <span className="font-bold text-[#173E34] text-[15px] tabular-nums">
                 {createdBooking.bookingNumber}
               </span>
             </div>
             <div>
               <span className="text-[#5B6877] block text-[12px]">Branch</span>
-              <span className="font-semibold text-[#14243A]">{selectedLocation.name}</span>
+              <span className="font-semibold text-[#173E34]">{selectedLocation.name}</span>
             </div>
             <div>
               <span className="text-[#5B6877] block text-[12px]">Rental Period</span>
-              <span className="font-semibold text-[#14243A] tabular-nums">
+              <span className="font-semibold text-[#173E34] tabular-nums">
                 {createdBooking.displayFrom} → {createdBooking.displayTo}
               </span>
             </div>
             <div>
               <span className="text-[#5B6877] block text-[12px]">Estimated Total</span>
-              <span className="font-bold text-[#14243A] tabular-nums">
+              <span className="font-bold text-[#173E34] tabular-nums">
                 {formatCurrency(createdBooking.estimatedTotal)}
               </span>
             </div>
@@ -270,7 +279,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <button
               onClick={onViewMyBookings}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#14243A] hover:bg-[#1D3553] text-white px-6 py-3 text-[14px] font-semibold cursor-pointer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-6 py-3 text-[14px] font-semibold cursor-pointer"
             >
               Track in My Bookings
               <ArrowRight className="w-4 h-4" />
@@ -281,7 +290,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                 setQuantities({});
                 setStep('select');
               }}
-              className="w-full sm:w-auto rounded-full border border-[#CFC9BE] bg-white hover:border-[#14243A] px-6 py-3 text-[14px] font-medium text-[#14243A] cursor-pointer"
+              className="w-full sm:w-auto rounded-full border border-[#CFC9BE] bg-white hover:border-[#173E34] px-6 py-3 text-[14px] font-medium text-[#173E34] cursor-pointer"
             >
               Start Another Request
             </button>
@@ -298,8 +307,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
           <p className="text-[11.5px] font-semibold tracking-[0.2em] uppercase text-[#5B6877] mb-1">
             Event Rental Catalog
           </p>
-          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-tight text-[#14243A]">
-            {step === 'select' && 'Check Availability & Build Your List'}
+          <h1 className="text-[28px] sm:text-[34px] font-bold tracking-tight text-[#173E34]">
+            {step === 'select' && 'Choose your rentals'}
             {step === 'fulfilment' && 'Fulfilment & Contact Details'}
             {step === 'review' && 'Review & Submit Request'}
           </h1>
@@ -318,7 +327,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                 key={s.id}
                 className={`px-3.5 py-1.5 rounded-full border ${
                   active
-                    ? 'bg-[#14243A] text-white border-[#14243A]'
+                    ? 'bg-[#173E34] text-white border-[#173E34]'
                     : done
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     : 'bg-white text-[#5B6877] border-[#EAE5DC]'
@@ -334,7 +343,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       {step === 'select' && (
         <>
           {/* Date & Location bar */}
-          <div className="bg-white rounded-2xl border border-[#EAE5DC] p-4 sm:p-5 mb-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="bg-white rounded-2xl border border-[#EAE5DC] p-4 sm:p-5 mb-5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_1fr_minmax(266px,1.35fr)_minmax(266px,1.35fr)_1fr] gap-4">
             <div>
               <label className="block text-[12px] font-medium text-[#5B6877] mb-1.5">
                 Location
@@ -342,7 +351,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               <select
                 value={search.locationId}
                 onChange={(e) => onChangeSearch({ ...search, locationId: e.target.value })}
-                className="w-full h-[42px] rounded-xl border border-[#DDD7CC] px-3 text-[13.5px] font-medium text-[#14243A]"
+                className="w-full h-[42px] rounded-xl border border-[#DDD7CC] px-3 text-[13.5px] font-medium text-[#173E34]"
               >
                 {LOCATIONS.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -361,7 +370,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   onClick={() => onChangeSearch({ ...search, rentalMode: 'FULL_DAY' })}
                   className={`rounded-lg text-[12.5px] font-semibold cursor-pointer ${
                     search.rentalMode === 'FULL_DAY'
-                      ? 'bg-[#14243A] text-white'
+                      ? 'bg-[#173E34] text-white'
                       : 'text-[#4A5568]'
                   }`}
                 >
@@ -372,7 +381,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   onClick={() => onChangeSearch({ ...search, rentalMode: 'TIMED' })}
                   className={`rounded-lg text-[12.5px] font-semibold cursor-pointer ${
                     search.rentalMode === 'TIMED'
-                      ? 'bg-[#14243A] text-white'
+                      ? 'bg-[#173E34] text-white'
                       : 'text-[#4A5568]'
                   }`}
                 >
@@ -387,14 +396,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   type="date"
                   value={search.fromDate}
                   onChange={(e) => onChangeSearch({ ...search, fromDate: e.target.value })}
-                  className="w-full h-[42px] rounded-xl border border-[#DDD7CC] px-2.5 text-[13px] tabular-nums"
+                  className="min-w-0 w-full h-[42px] rounded-xl border border-[#DDD7CC] px-2.5 text-[13px] tabular-nums"
                 />
                 {search.rentalMode === 'TIMED' && (
                   <input
                     type="time"
-                    value={search.fromTime}
+                    aria-label="Start time" value={search.fromTime}
                     onChange={(e) => onChangeSearch({ ...search, fromTime: e.target.value })}
-                    className="w-[88px] shrink-0 h-[42px] rounded-xl border border-[#DDD7CC] px-2 text-[12.5px] tabular-nums"
+                    className="w-[112px] shrink-0 h-[42px] rounded-xl border border-[#DDD7CC] px-2 text-[12.5px] tabular-nums"
                   />
                 )}
               </div>
@@ -409,23 +418,23 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   value={search.toDate}
                   min={search.fromDate}
                   onChange={(e) => onChangeSearch({ ...search, toDate: e.target.value })}
-                  className="w-full h-[42px] rounded-xl border border-[#DDD7CC] px-2.5 text-[13px] tabular-nums"
+                  className="min-w-0 w-full h-[42px] rounded-xl border border-[#DDD7CC] px-2.5 text-[13px] tabular-nums"
                 />
                 {search.rentalMode === 'TIMED' && (
                   <input
                     type="time"
-                    value={search.toTime}
+                    aria-label="End time" value={search.toTime}
                     onChange={(e) => onChangeSearch({ ...search, toTime: e.target.value })}
-                    className="w-[88px] shrink-0 h-[42px] rounded-xl border border-[#DDD7CC] px-2 text-[12.5px] tabular-nums"
+                    className="w-[112px] shrink-0 h-[42px] rounded-xl border border-[#DDD7CC] px-2 text-[12.5px] tabular-nums"
                   />
                 )}
               </div>
             </div>
             <div className="flex flex-col justify-end">
-              <div className="h-[42px] rounded-xl bg-[#FAF8F5] border border-[#EAE5DC] px-3 flex items-center justify-between text-[13px]">
+              <div className="h-[42px] rounded-xl bg-[#FBF9F4] border border-[#EAE5DC] px-3 flex items-center justify-between text-[13px]">
                 <span className="text-[#5B6877]">Duration</span>
-                <span className="font-bold text-[#14243A] tabular-nums">
-                  {windowInfo.label}
+                <span className="font-bold text-[#173E34] tabular-nums">
+                  {validWindow ? windowInfo.label : 'Check dates'}
                 </span>
               </div>
             </div>
@@ -437,7 +446,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               onClick={() => setSelectedCategoryFilter('ALL')}
               className={`px-4 py-2 rounded-full text-[13px] font-semibold border transition-colors cursor-pointer ${
                 selectedCategoryFilter === 'ALL'
-                  ? 'bg-[#14243A] text-white border-[#14243A]'
+                  ? 'bg-[#173E34] text-white border-[#173E34]'
                   : 'bg-white text-[#4A5568] border-[#EAE5DC] hover:border-[#CFC9BE]'
               }`}
             >
@@ -451,7 +460,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   onClick={() => setSelectedCategoryFilter(cat.id)}
                   className={`px-4 py-2 rounded-full text-[13px] font-semibold border transition-colors cursor-pointer ${
                     selectedCategoryFilter === cat.id
-                      ? 'bg-[#14243A] text-white border-[#14243A]'
+                      ? 'bg-[#173E34] text-white border-[#173E34]'
                       : 'bg-white text-[#4A5568] border-[#EAE5DC] hover:border-[#CFC9BE]'
                   }`}
                 >
@@ -472,6 +481,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
         <div className="lg:col-span-8 space-y-4">
+          {step === 'select' && visibleItems.length === 0 && <p>No rentals are listed here yet. Choose another category or contact the branch.</p>}
           {step === 'select' &&
             visibleItems.map((item) => {
               const avail = availabilityByItem[item.id] || { available: 0 };
@@ -489,11 +499,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     overLimit
                       ? 'border-rose-300 ring-1 ring-rose-200'
                       : qty > 0
-                      ? 'border-[#14243A]/40 shadow-sm'
+                      ? 'border-[#173E34]/40 shadow-sm'
                       : 'border-[#EAE5DC]'
                   }`}
                 >
-                  <div className="w-full sm:w-36 h-36 rounded-xl bg-[#FAF8F5] border border-[#EAE5DC] shrink-0 overflow-hidden">
+                  <div className="w-full sm:w-36 h-36 rounded-xl bg-[#FBF9F4] border border-[#EAE5DC] shrink-0 overflow-hidden">
                     <ItemMedia
                       src={item.image}
                       alt={item.name}
@@ -505,16 +515,16 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     <div>
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div>
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#315F91]">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#356B55]">
                             {cat?.name} · {item.code}
                           </span>
-                          <h3 className="text-[18px] font-bold text-[#14243A] mt-0.5">
+                          <h3 className="text-[18px] font-bold text-[#173E34] mt-0.5">
                             {item.name}
                           </h3>
                           <p className="text-[12.5px] text-[#5B6877]">{item.material}</p>
                         </div>
                         <div className="text-right">
-                          <span className="text-[18px] font-bold text-[#14243A] tabular-nums">
+                          <span className="text-[18px] font-bold text-[#173E34] tabular-nums">
                             {formatCurrency(rate)}
                           </span>
                           <span className="text-[12.5px] text-[#5B6877]">
@@ -524,7 +534,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                         </div>
                       </div>
                       <p className="mt-2 text-[13.5px] leading-relaxed text-[#4A5568]">
-                        {item.description}
+                        {item.description || item.shortDesc}
                       </p>
                     </div>
 
@@ -552,11 +562,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                         <span className="text-[12.5px] font-medium text-[#5B6877]">
                           Qty ({unitMeta.plural})
                         </span>
-                        <div className="inline-flex items-center rounded-xl border border-[#DDD7CC] bg-[#FAF8F5]">
+                        <div className="inline-flex items-center rounded-xl border border-[#DDD7CC] bg-[#FBF9F4]">
                           <button
                             type="button"
                             onClick={() => updateQty(item.id, qty - stepSize)}
-                            className="w-9 h-9 flex items-center justify-center text-[#14243A] hover:bg-white rounded-l-xl cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center text-[#173E34] hover:bg-white rounded-l-xl cursor-pointer"
                             aria-label={`Decrease ${item.name}`}
                           >
                             <Minus className="w-4 h-4" />
@@ -566,12 +576,12 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                             min={0}
                             value={qty}
                             onChange={(e) => updateQty(item.id, Number(e.target.value))}
-                            className="w-16 h-9 text-center bg-transparent text-[14px] font-bold text-[#14243A] tabular-nums focus:outline-none"
+                            className="w-16 h-9 text-center bg-transparent text-[14px] font-bold text-[#173E34] tabular-nums focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={() => updateQty(item.id, qty + stepSize)}
-                            className="w-9 h-9 flex items-center justify-center text-[#14243A] hover:bg-white rounded-r-xl cursor-pointer"
+                            className="w-9 h-9 flex items-center justify-center text-[#173E34] hover:bg-white rounded-r-xl cursor-pointer"
                             aria-label={`Increase ${item.name}`}
                           >
                             <Plus className="w-4 h-4" />
@@ -594,7 +604,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
           {step === 'fulfilment' && (
             <div className="bg-white rounded-2xl border border-[#EAE5DC] p-6 sm:p-8 space-y-7">
               <div>
-                <h3 className="text-[16px] font-bold text-[#14243A] mb-3">
+                <h3 className="text-[16px] font-bold text-[#173E34] mb-3">
                   Outbound Fulfilment
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -611,19 +621,19 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                       desc: `Collect from ${selectedLocation.name} warehouse.`,
                       icon: MapPin,
                     },
-                  ].map((opt) => (
+                  ].filter(opt => opt.id === 'DELIVERY' ? selectedLocation.supportsDelivery : selectedLocation.supportsPickup).map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
                       onClick={() => setOutboundMethod(opt.id)}
                       className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                         outboundMethod === opt.id
-                          ? 'border-[#14243A] bg-[#14243A]/[0.03] ring-1 ring-[#14243A]'
+                          ? 'border-[#173E34] bg-[#173E34]/[0.03] ring-1 ring-[#173E34]'
                           : 'border-[#EAE5DC] hover:border-[#CFC9BE]'
                       }`}
                     >
-                      <opt.icon className="w-5 h-5 text-[#14243A] mb-2" />
-                      <div className="font-bold text-[#14243A] text-[14.5px]">{opt.title}</div>
+                      <opt.icon className="w-5 h-5 text-[#173E34] mb-2" />
+                      <div className="font-bold text-[#173E34] text-[14.5px]">{opt.title}</div>
                       <div className="text-[12.5px] text-[#5B6877] mt-0.5">{opt.desc}</div>
                     </button>
                   ))}
@@ -631,7 +641,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               </div>
 
               <div>
-                <h3 className="text-[16px] font-bold text-[#14243A] mb-3">Return Method</h3>
+                <h3 className="text-[16px] font-bold text-[#173E34] mb-3">Return Method</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   {[
                     {
@@ -651,11 +661,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                       onClick={() => setReturnMethod(opt.id)}
                       className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                         returnMethod === opt.id
-                          ? 'border-[#14243A] bg-[#14243A]/[0.03] ring-1 ring-[#14243A]'
+                          ? 'border-[#173E34] bg-[#173E34]/[0.03] ring-1 ring-[#173E34]'
                           : 'border-[#EAE5DC] hover:border-[#CFC9BE]'
                       }`}
                     >
-                      <div className="font-bold text-[#14243A] text-[14.5px]">{opt.title}</div>
+                      <div className="font-bold text-[#173E34] text-[14.5px]">{opt.title}</div>
                       <div className="text-[12.5px] text-[#5B6877] mt-0.5">{opt.desc}</div>
                     </button>
                   ))}
@@ -663,7 +673,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               </div>
 
               <div className="pt-4 border-t border-[#EAE5DC] space-y-4">
-                <h3 className="text-[16px] font-bold text-[#14243A]">Contact Details</h3>
+                <h3 className="text-[16px] font-bold text-[#173E34]">Contact Details</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-[12.5px] font-medium text-[#5B6877] mb-1.5">
@@ -737,7 +747,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               <div className="flex items-start gap-3 rounded-xl bg-amber-50 border border-amber-200 p-4 text-[13.5px] text-amber-900">
                 <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" />
                 <div>
-                  <strong>Admin approval required:</strong> Submitting creates a temporary
+                  <strong>Branch approval required:</strong> Submitting creates a temporary
                   inventory hold. Your booking becomes confirmed only after the{' '}
                   {selectedLocation.name} manager approves it.
                 </div>
@@ -746,12 +756,12 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[13.5px] pb-5 border-b border-[#EAE5DC]">
                 <div>
                   <span className="text-[#5B6877] block text-[12px]">Customer</span>
-                  <span className="font-semibold text-[#14243A]">{customerName}</span>
+                  <span className="font-semibold text-[#173E34]">{customerName}</span>
                   <span className="block text-[#5B6877]">{customerPhone}</span>
                 </div>
                 <div>
                   <span className="text-[#5B6877] block text-[12px]">Fulfilment</span>
-                  <span className="font-semibold text-[#14243A]">
+                  <span className="font-semibold text-[#173E34]">
                     Outbound: {outboundMethod === 'DELIVERY' ? 'Venue Delivery' : 'Customer Pickup'}
                   </span>
                   <span className="block text-[#5B6877]">
@@ -764,20 +774,20 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               </div>
 
               <div className="space-y-3">
-                <h4 className="text-[14px] font-bold text-[#14243A]">Requested Event Items</h4>
+                <h4 className="text-[14px] font-bold text-[#173E34]">Requested Event Items</h4>
                 {selectedItems.map(({ item, qty, unitRate, lineTotal }) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between text-[14px] py-2 border-b border-[#F3EFE9]"
                   >
                     <div>
-                      <span className="font-semibold text-[#14243A]">{item.name}</span>
+                      <span className="font-semibold text-[#173E34]">{item.name}</span>
                       <span className="text-[#5B6877] text-[13px] ml-2 tabular-nums">
                         {qty} {UNIT_LABELS[item.unit].plural} × {formatCurrency(unitRate)} ×{' '}
                         {windowInfo.label}
                       </span>
                     </div>
-                    <span className="font-bold text-[#14243A] tabular-nums">
+                    <span className="font-bold text-[#173E34] tabular-nums">
                       {formatCurrency(lineTotal)}
                     </span>
                   </div>
@@ -804,7 +814,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
         <aside className="lg:col-span-4 lg:sticky lg:top-[96px]">
           <div className="bg-white rounded-2xl border border-[#EAE5DC] p-6 shadow-sm space-y-5">
             <div>
-              <h3 className="text-[16px] font-bold text-[#14243A]">Event Estimate</h3>
+              <h3 className="text-[16px] font-bold text-[#173E34]">Event Estimate</h3>
               <p className="text-[12.5px] text-[#5B6877] mt-0.5 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5" />
                 {selectedLocation.name} · {search.rentalMode === 'FULL_DAY' ? 'Full Day' : 'Hourly'}
@@ -827,7 +837,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     <span className="text-[#4A5568]">
                       {qty} {UNIT_LABELS[item.unit].plural} × {item.name}
                     </span>
-                    <span className="font-semibold text-[#14243A] tabular-nums shrink-0">
+                    <span className="font-semibold text-[#173E34] tabular-nums shrink-0">
                       {formatCurrency(lineTotal)}
                     </span>
                   </div>
@@ -836,24 +846,23 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               {deliveryFee > 0 && selectedItems.length > 0 && (
                 <div className="flex justify-between text-[#5B6877] pt-2 border-t border-[#F3EFE9]">
                   <span>Est. transport / setup</span>
-                  <span className="font-semibold text-[#14243A] tabular-nums">
+                  <span className="font-semibold text-[#173E34] tabular-nums">
                     {formatCurrency(deliveryFee)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between pt-3 border-t border-[#EAE5DC] text-[16px]">
-                <span className="font-bold text-[#14243A]">Estimated total</span>
-                <span className="font-bold text-[#14243A] tabular-nums">
+                <span className="font-bold text-[#173E34]">Estimated total</span>
+                <span className="font-bold text-[#173E34] tabular-nums">
                   {formatCurrency(selectedItems.length > 0 ? estimatedTotal : 0)}
                 </span>
               </div>
             </div>
 
-            <div className="flex items-start gap-2 rounded-xl bg-[#FAF8F5] border border-[#EAE5DC] p-3 text-[12px] text-[#5B6877]">
-              <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#315F91]" />
+            <div className="flex items-start gap-2 rounded-xl bg-[#FBF9F4] border border-[#EAE5DC] p-3 text-[12px] text-[#5B6877]">
+              <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#356B55]" />
               <span>
-                Indicative demo pricing. Admin can adjust items, rates &amp; stock live from the
-                Admin Portal.
+                {profile.estimateNote}
               </span>
             </div>
 
@@ -861,7 +870,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               {step === 'select' && (
                 <button
                   onClick={handleContinueToFulfilment}
-                  className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#14243A] hover:bg-[#1D3553] text-white text-[14px] font-semibold cursor-pointer"
+                  className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
                 >
                   Continue to Details
                   <ArrowRight className="w-4 h-4" />
@@ -871,14 +880,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                 <>
                   <button
                     onClick={handleContinueToReview}
-                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#14243A] hover:bg-[#1D3553] text-white text-[14px] font-semibold cursor-pointer"
+                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
                   >
                     Review Request
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setStep('select')}
-                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#14243A] text-[13.5px] font-medium hover:bg-[#FAF8F5] cursor-pointer"
+                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[13.5px] font-medium hover:bg-[#FBF9F4] cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     Back to Items
@@ -889,14 +898,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                 <>
                   <button
                     onClick={handleFinalSubmit}
-                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#14243A] hover:bg-[#1D3553] text-white text-[14px] font-semibold cursor-pointer"
+                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
                   >
                     Submit Booking Request
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button
                     onClick={() => setStep('fulfilment')}
-                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#14243A] text-[13.5px] font-medium hover:bg-[#FAF8F5] cursor-pointer"
+                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[13.5px] font-medium hover:bg-[#FBF9F4] cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     Edit Details

@@ -148,7 +148,7 @@ export const INITIAL_CATEGORIES: RentalCategory[] = [
     code: 'CHR',
     name: 'Chairs & Seating',
     shortDesc: 'Plastic, VIP cushion & banquet function chairs.',
-    image: '/images/chair-banquet.jpg',
+    image: '/images/hero-wedding-chairs.jpg',
     active: true,
   },
   {

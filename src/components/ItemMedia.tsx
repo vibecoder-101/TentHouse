@@ -44,7 +44,7 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
         return {
           Icon: Tent,
           bg: 'from-[#F4F6F9] to-[#E9EEF4]',
-          accent: 'text-[#14243A]',
+          accent: 'text-[#173E34]',
           ring: 'border-[#D7E0E8]',
           tag: 'Canopy',
         };
@@ -52,7 +52,7 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
         return {
           Icon: Layers,
           bg: 'from-[#F8F5F0] to-[#EFEAE0]',
-          accent: 'text-[#1D3553]',
+          accent: 'text-[#235945]',
           ring: 'border-[#E2D9CB]',
           tag: 'Banquet',
         };
@@ -76,15 +76,15 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
         return {
           Icon: Sparkles,
           bg: 'from-[#F6F4F9] to-[#EAE5F0]',
-          accent: 'text-[#315F91]',
+          accent: 'text-[#356B55]',
           ring: 'border-[#D9D1E4]',
           tag: 'Stage',
         };
       default:
         return {
           Icon: Armchair,
-          bg: 'from-[#FAF8F5] to-[#F0EBE2]',
-          accent: 'text-[#14243A]',
+          bg: 'from-[#FBF9F4] to-[#F0EBE2]',
+          accent: 'text-[#173E34]',
           ring: 'border-[#E2DBD0]',
           tag: 'Event',
         };
