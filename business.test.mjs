@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, unlink, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createServer } from 'vite';
+import { build, createServer } from 'vite';
 
 test('publishing the rental website', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'rental-test-'));
@@ -40,7 +40,15 @@ test('publishing the rental website', async t => {
   await server.close();
   url = await start();
   const visitor = await read();
-  assert.equal( visitor.profile.name, draft.profile.name);
+  assert.equal(visitor.profile.name, draft.profile.name);
+  const live = await (await fetch(new URL('/business.json', url))).json();
+  assert.equal(live.canManage, true);
+  const output = await build({ build: { write: false }, logLevel: 'error' });
+  const asset = output.output.find(entry => entry.fileName === 'business.json');
+  const snapshot = JSON.parse(asset.source);
+  assert.ok(!snapshot.canManage);
+  delete live.canManage;
+  assert.deepEqual(snapshot, live);
   assert.ok(!visitor.items.some(i => i.categoryId === draft.categories[0].id));
   assert.ok(!visitor.locations.some(l => l.id === draft.locations[0].id));
   assert.ok(!visitor.inventory.some(r => r.locationId === draft.locations[0].id));

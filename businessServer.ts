@@ -95,24 +95,28 @@ function publicData(data: Business) {
 
 const directory = resolve(process.env.BUSINESS_DATA_DIR || '.business-data');
 const file = join(directory, 'store.json');
+function readBusiness() {
+  return existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, 'utf8'))) : schema.parse(defaults);
+}
+
 const api: Connect.NextHandleFunction = async (req, res, next) => {
   const path = req.url?.split('?')[0];
-  if (path !== '/api/business' && path !== '/api/business/manage') return next();
+  if (path !== '/business.json' && path !== '/api/business' && path !== '/api/business/manage') return next();
   const manage = path.endsWith('/manage');
   const send = (status: number, value: unknown) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(value));
   };
   // This demo runs directly on the owner's computer. Never expose writes on a LAN.
-  if (manage && (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') ||
-      !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '') ||
+  const canManage = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
+      /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
+  if (manage && (!canManage ||
       (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host)))
     return send(403, { error: 'Open the staff portal on the server computer using localhost.' });
-  const read = () => existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, 'utf8'))) : schema.parse(defaults);
   try {
     if (req.method === 'GET') {
-      const data = read();
-      return send(200, manage ? data : publicData(data));
+      const data = readBusiness();
+      return send(200, manage ? data : { ...publicData(data), canManage });
     }
     if (!manage || req.method !== 'PUT') return send(405, { error: 'Method unavailable.' });
     if (req.headers['content-type'] !== 'application/json') return send(415, { error: 'Expected JSON.' });
@@ -130,7 +134,7 @@ const api: Connect.NextHandleFunction = async (req, res, next) => {
       return send(422, { error: [issue.path.join(' / '), issue.message].filter(Boolean).join(' - ') });
     }
     const data = parsed.data;
-    const previous = read();
+    const previous = readBusiness();
     if (previous.revision !== data.revision) return send(409, { error: 'Someone else published changes. Reload before editing again.' });
     data.revision++;
     const sections = (['profile','categories','items','locations','inventory'] as const)
@@ -153,6 +157,10 @@ const api: Connect.NextHandleFunction = async (req, res, next) => {
 
 export const businessServer: Plugin = {
   name: 'business-data',
+  // Static hosts serve the public snapshot. Dev and preview serve live data at the same URL.
+  generateBundle() {
+    this.emitFile({ type: 'asset', fileName: 'business.json', source: JSON.stringify(publicData(readBusiness())) });
+  },
   configureServer(server) { server.middlewares.use(api); },
   configurePreviewServer(server) { server.middlewares.use(api); },
 };

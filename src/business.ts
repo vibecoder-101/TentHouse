@@ -26,6 +26,7 @@ export interface Profile {
 
 export interface Business {
   revision: number;
+  canManage?: boolean;
   history?: AuditLogEntry[];
   profile: Profile;
   locations: Location[];
@@ -42,14 +43,14 @@ export function useBusiness() {
 }
 
 export async function loadBusiness(manage = false, draft?: Business): Promise<Business> {
-  const response = await fetch('/api/business' + (manage ? '/manage' : ''), {
+  const response = await fetch(manage ? '/api/business/manage' : '/business.json', {
     method: draft ? 'PUT' : 'GET',
     headers: { 'Content-Type': 'application/json' },
     body: draft && JSON.stringify(draft),
     cache: 'no-store',
   });
   if (!response.headers.get('content-type')?.includes('application/json'))
-    throw new Error('The business server is unavailable. Start the app with npm run dev or npm run preview.');
+    throw new Error('Could not load the website data. Please try again later.');
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Could not load business details.');
   return result;
