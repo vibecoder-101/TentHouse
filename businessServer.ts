@@ -1,9 +1,38 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { z } from 'zod';
-import type { Business } from './src/business';
-import { INITIAL_CATEGORIES, INITIAL_INVENTORY, INITIAL_ITEMS, LOCATIONS } from './src/data/mockData';
+import type { Business } from './src/business.ts';
+import { INITIAL_CATEGORIES, INITIAL_INVENTORY, INITIAL_ITEMS, LOCATIONS } from './src/data/mockData.ts';
+import { closePool, hasDatabase } from './server/db.ts';
+import {
+  computeAvailabilityWindow,
+  formatDisplayDateTime,
+  normalizeBookingWindow,
+  normalizeWindowFromIso,
+} from './server/availability.ts';
+import {
+  HttpError,
+  checkAvailabilityInDb,
+  createBookingInDb,
+  createCategoryInDb,
+  createItemInDb,
+  createLocationInDb,
+  createMaintenanceInDb,
+  getBookingByIdInDb,
+  getDbHealth,
+  getManageBusinessFromDb,
+  getPublicBusinessFromDb,
+  listAuditLogsInDb,
+  listBookingsInDb,
+  listMaintenanceInDb,
+  publishBusinessToDb,
+  transferStockInDb,
+  transitionBookingInDb,
+  updateBranchStockInDb,
+  updateMaintenanceInDb,
+} from './server/repository.ts';
+import { availabilityCheckSchema, businessSchema, formatZodIssue } from './server/validation.ts';
 
 const defaults: Business = {
   revision: 0, locations: LOCATIONS, categories: INITIAL_CATEGORIES,
@@ -36,131 +65,466 @@ const defaults: Business = {
   },
 };
 
-const text = z.string().trim().min(1).max(4000);
-const image = z.string().max(2_000_000).regex(/^(?:https:\/\/[^\s]+|\/images\/[\w.-]+|data:image\/(?:webp|png|jpeg);base64,[a-zA-Z0-9+/=]+)$/);
-const optionalImage = image.or(z.literal(''));
-const quantity = z.number().int().nonnegative().max(100000000);
-const entry = { id: text, name: text, code: text, active: z.boolean() };
-const category = { ...entry, image: optionalImage, shortDesc: z.string() };
-const schema = z.object({
-  revision: quantity,
-  history: z.array(z.object({
-    id: text, timestamp: text, actor: text, role: text, locationId: text, action: text, entity: text, details: text,
-  })).optional(),
-  profile: z.object({
-    name: text, tagline: text, logo: optionalImage, email: z.email(), phone: text,
-    intro: text, heroTitle: text, heroAccent: text, heroBody: text,
-    gallery: z.array(z.object({ image, alt: text })).min(1).max(12),
-    aboutTitle: text, aboutBody: text, aboutPhoto: image, footer: text,
-    deliveryNote: text, estimateNote: text, approvalNote: text,
-    deliveryFee: quantity, collectionFee: quantity,
-    steps: z.array(z.object({ title: text, body: text })).min(1).max(12),
-  }),
-  locations: z.array(z.object({ ...entry, badge: text, city: text, phone: text, email: z.email(),
-    hours: text, address: text, timeZone: text, supportsPickup: z.boolean(), supportsDelivery: z.boolean(),
-  }).refine(l => l.supportsPickup || l.supportsDelivery, 'Select pickup or delivery.'))
-    .refine(rows => rows.some(l => l.active), 'Keep at least one branch active.'),
-  categories: z.array(z.object(category)),
-  items: z.array(z.object({ ...category, categoryId: text, description: z.string(), material: z.string(),
-    popular: z.boolean().optional(), unit: z.enum(['pcs','units','sets','sqft']), dailyRate: quantity, hourlyRate: quantity })),
-  inventory: z.array(z.object({ locationId: text, itemId: text, onHandQty: quantity, maintenanceQty: quantity, adminBlockQty: quantity })),
-}).superRefine((data, ctx) => {
-  const fail = (message: string) => ctx.addIssue({ code: 'custom', message });
-  for (const rows of [data.categories, data.items, data.locations]) {
-    if (new Set(rows.map(r => r.id)).size !== rows.length || new Set(rows.map(r => r.code.toUpperCase())).size !== rows.length)
-      fail('Use unique codes for branches, categories and items.');
-  }
-  if (data.items.some(i => !data.categories.some(c => c.id === i.categoryId))) fail('Select a valid category.');
-  for (const row of data.inventory) {
-    if (row.maintenanceQty + row.adminBlockQty > row.onHandQty) {
-      const branch = data.locations.find(l => l.id === row.locationId);
-      const item = data.items.find(i => i.id === row.itemId);
-      fail([branch?.name, item?.name, 'Maintenance and blocked quantities exceed stock on hand.'].join(' / '));
-      break;
-    }
-  }
-  const keys = new Set(data.inventory.map(r => JSON.stringify([r.locationId, r.itemId])));
-  if (data.inventory.length !== data.locations.length * data.items.length ||
-      data.locations.some(l => data.items.some(i => !keys.has(JSON.stringify([l.id, i.id])))))
-    fail('Every item needs one stock record for each branch.');
-});
-
 function publicData(data: Business) {
-  const locations = data.locations.filter(l => l.active);
-  const categories = data.categories.filter(c => c.active);
-  const items = data.items.filter(i => i.active && categories.some(c => c.id === i.categoryId));
-  const inventory = data.inventory.filter(r => items.some(i => i.id === r.itemId) && locations.some(l => l.id === r.locationId));
+  const locations = data.locations.filter((l) => l.active);
+  const categories = data.categories.filter((c) => c.active);
+  const items = data.items.filter((i) => i.active && categories.some((c) => c.id === i.categoryId));
+  const inventory = data.inventory.filter(
+    (r) => items.some((i) => i.id === r.itemId) && locations.some((l) => l.id === r.locationId)
+  );
   return { revision: data.revision, profile: data.profile, locations, categories, items, inventory };
 }
 
-const directory = resolve(process.env.BUSINESS_DATA_DIR || '.business-data');
-const file = join(directory, 'store.json');
-function readBusiness() {
-  return existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, 'utf8'))) : schema.parse(defaults);
+function getFileStorePaths() {
+  const directory = resolve(process.env.BUSINESS_DATA_DIR || '.business-data');
+  return { directory, file: join(directory, 'store.json') };
+}
+
+function readFileBusiness(): Business {
+  const { file } = getFileStorePaths();
+  return existsSync(file)
+    ? businessSchema.parse(JSON.parse(readFileSync(file, 'utf8')))
+    : businessSchema.parse(defaults);
+}
+
+function isPostgresMode(): boolean {
+  // Explicit BUSINESS_DATA_DIR (e.g. business.test.mjs) always selects isolated file mode.
+  return !process.env.BUSINESS_DATA_DIR && hasDatabase();
+}
+
+function getStorageMode(): 'postgres' | 'file' {
+  return isPostgresMode() ? 'postgres' : 'file';
+}
+
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  value: unknown,
+  extraHeaders?: Record<string, string>
+) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    ...extraHeaders,
+  });
+  res.end(JSON.stringify(value));
+}
+
+function isSameOrigin(req: IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const host = req.headers.host || '';
+  return origin === `http://${host}` || origin === `https://${host}`;
+}
+
+function checkCanManage(req: IncomingMessage): boolean {
+  const isLocal =
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
+    /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
+  // DEMO-ONLY: ALLOW_REMOTE_ADMIN=true bypasses localhost restriction until real auth is added.
+  return isLocal || process.env.ALLOW_REMOTE_ADMIN === 'true';
+}
+
+async function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  if (!contentType.startsWith('application/json')) {
+    throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Expected JSON.');
+  }
+  let body = '';
+  req.setEncoding('utf8');
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > maxBytes) {
+      throw new HttpError(
+        413,
+        'PAYLOAD_TOO_LARGE',
+        maxBytes >= 16_000_000
+          ? 'Website data exceeds 16 MB. Use smaller photos or HTTPS links.'
+          : 'Request payload is too large.'
+      );
+    }
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new HttpError(400, 'INVALID_JSON', 'Invalid JSON.');
+  }
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new HttpError(400, 'INVALID_PATH', 'Invalid URL encoding.');
+  }
+}
+
+const CUSTOMER_ALLOWED_ACTIONS = new Set(['accept_offer', 'decline_offer', 'cancel']);
+
+function requireManage(req: IncomingMessage) {
+  if (!checkCanManage(req) || !isSameOrigin(req)) {
+    throw new HttpError(
+      403,
+      'FORBIDDEN',
+      'Open the staff portal on the server computer using localhost.'
+    );
+  }
+}
+
+function requireSameOrigin(req: IncomingMessage) {
+  if (!isSameOrigin(req)) {
+    throw new HttpError(403, 'FORBIDDEN', 'Cross-origin request denied.');
+  }
+}
+
+function requirePostgres(storage: 'postgres' | 'file') {
+  if (storage !== 'postgres') {
+    throw new HttpError(
+      503,
+      'DATABASE_REQUIRED',
+      'This endpoint requires PostgreSQL (DATABASE_URL).'
+    );
+  }
 }
 
 const api: Connect.NextHandleFunction = async (req, res, next) => {
-  const path = req.url?.split('?')[0];
-  if (path !== '/business.json' && path !== '/api/business' && path !== '/api/business/manage') return next();
-  const manage = path.endsWith('/manage');
-  const send = (status: number, value: unknown) => {
-    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify(value));
-  };
-  // This demo runs directly on the owner's computer. Never expose writes on a LAN.
-  const canManage = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress || '') &&
-      /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '');
-  if (manage && (!canManage ||
-      (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host)))
-    return send(403, { error: 'Open the staff portal on the server computer using localhost.' });
+  const rawUrl = req.url || '/';
+  const url = new URL(rawUrl, `http://${req.headers.host || 'localhost'}`);
+  const path = url.pathname;
+  const isApiRoute = path === '/business.json' || path.startsWith('/api/');
+  if (!isApiRoute) return next();
+
+  const method = (req.method || 'GET').toUpperCase();
+  const storage = getStorageMode();
+  const canManage = checkCanManage(req);
+  const headers = { 'X-Storage-Mode': storage };
+
   try {
-    if (req.method === 'GET') {
-      const data = readBusiness();
-      return send(200, manage ? data : { ...publicData(data), canManage });
+    // 1. Health check
+    if (path === '/api/health') {
+      if (method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      if (storage === 'postgres') {
+        const health = await getDbHealth();
+        return sendJson(res, 200, { ok: true, storage, ...health }, headers);
+      }
+      const data = readFileBusiness();
+      return sendJson(res, 200, { ok: true, storage, revision: data.revision }, headers);
     }
-    if (!manage || req.method !== 'PUT') return send(405, { error: 'Method unavailable.' });
-    if (req.headers['content-type'] !== 'application/json') return send(415, { error: 'Expected JSON.' });
-    let body = '';
-    req.setEncoding('utf8');
-    for await (const chunk of req) {
-      body += chunk;
-      if (body.length > 16_000_000) return send(413, { error: 'Website data exceeds 16 MB. Use smaller photos or HTTPS links.' });
+
+    // 2. Public & manage business endpoints
+    if (path === '/business.json' || path === '/api/business') {
+      if (method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      const data = storage === 'postgres' ? await getPublicBusinessFromDb() : publicData(readFileBusiness());
+      // Keep /business.json body identical to the static build snapshot (plus canManage)
+      // for backward compatibility with business.test.mjs.
+      if (path === '/business.json') {
+        return sendJson(res, 200, { ...data, canManage }, headers);
+      }
+      return sendJson(res, 200, { ...data, canManage, storage }, headers);
     }
-    let input;
-    try { input = JSON.parse(body); } catch { return send(400, { error: 'Invalid JSON.' }); }
-    const parsed = schema.safeParse(input);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      return send(422, { error: [issue.path.join(' / '), issue.message].filter(Boolean).join(' - ') });
+
+    if (path === '/api/business/manage') {
+      requireManage(req);
+      if (method === 'GET') {
+        const data = storage === 'postgres' ? await getManageBusinessFromDb() : readFileBusiness();
+        return sendJson(res, 200, { ...data, storage }, headers);
+      }
+      if (method !== 'PUT') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      const input = await readJsonBody(req, 16_000_000);
+      if (storage === 'postgres') {
+        const saved = await publishBusinessToDb(input);
+        return sendJson(res, 200, { ...saved, storage }, headers);
+      }
+      const parsed = businessSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new HttpError(422, 'VALIDATION_ERROR', formatZodIssue(parsed.error));
+      }
+      const data = parsed.data;
+      const previous = readFileBusiness();
+      if (previous.revision !== data.revision) {
+        throw new HttpError(
+          409,
+          'REVISION_CONFLICT',
+          'Someone else published changes. Reload before editing again.'
+        );
+      }
+      data.revision++;
+      const sections = (['profile', 'categories', 'items', 'locations', 'inventory'] as const).filter(
+        (key) => JSON.stringify(previous[key]) !== JSON.stringify(data[key])
+      );
+      data.history = [
+        {
+          id: 'publish-' + data.revision,
+          timestamp: formatDisplayDateTime(Date.now(), 'TIMED'),
+          actor: 'Staff portal',
+          role: 'SUPER_ADMIN',
+          locationId: 'ALL',
+          action: 'WEBSITE_PUBLISHED',
+          entity: 'Version ' + data.revision,
+          details: 'Updated ' + (sections.join(', ') || 'website'),
+        },
+        ...(previous.history || []),
+      ].slice(0, 100);
+      const { directory, file } = getFileStorePaths();
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(file + '.tmp', JSON.stringify(data));
+      renameSync(file + '.tmp', file);
+      return sendJson(res, 200, { ...data, storage }, headers);
     }
-    const data = parsed.data;
-    const previous = readBusiness();
-    if (previous.revision !== data.revision) return send(409, { error: 'Someone else published changes. Reload before editing again.' });
-    data.revision++;
-    const sections = (['profile','categories','items','locations','inventory'] as const)
-      .filter(key => JSON.stringify(previous[key]) !== JSON.stringify(data[key]));
-    data.history = [{
-      id: 'publish-' + data.revision, timestamp: new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata'}),
-      actor: 'Staff portal', role: 'SUPER_ADMIN', locationId: 'ALL',
-      action: 'WEBSITE_PUBLISHED', entity: 'Version ' + data.revision,
-      details: 'Updated ' + (sections.join(', ') || 'website'),
-    }, ...(previous.history || [])].slice(0,100);
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(file + '.tmp', JSON.stringify(data));
-    renameSync(file + '.tmp', file);
-    send(200, data);
+
+    // 3. Incremental catalog & branch creation
+    if (path === '/api/categories') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const input = await readJsonBody(req, 1_000_000);
+      const category = await createCategoryInDb(input);
+      return sendJson(res, 201, { category }, headers);
+    }
+
+    if (path === '/api/items') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const input = await readJsonBody(req, 2_500_000);
+      const created = await createItemInDb(input);
+      return sendJson(res, 201, created, headers);
+    }
+
+    if (path === '/api/locations') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const input = await readJsonBody(req, 1_000_000);
+      const created = await createLocationInDb(input);
+      return sendJson(res, 201, created, headers);
+    }
+
+    // 4. Availability check (public)
+    if (path === '/api/availability/check') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireSameOrigin(req);
+      const input = await readJsonBody(req, 1_000_000);
+      if (storage === 'postgres') {
+        const result = await checkAvailabilityInDb(input);
+        return sendJson(res, 200, result, headers);
+      }
+      const parsed = availabilityCheckSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new HttpError(422, 'VALIDATION_ERROR', formatZodIssue(parsed.error));
+      }
+      const reqData = parsed.data;
+      const win =
+        reqData.startAt && reqData.endAt
+          ? normalizeWindowFromIso(reqData.rentalMode, reqData.startAt, reqData.endAt)
+          : normalizeBookingWindow(
+              reqData.rentalMode,
+              reqData.fromDate as string,
+              reqData.fromTime,
+              reqData.toDate as string,
+              reqData.toTime
+            );
+      const store = readFileBusiness();
+      if (!store.locations.some((l) => l.id === reqData.locationId)) {
+        throw new HttpError(404, 'LOCATION_NOT_FOUND', 'Branch not found.');
+      }
+      const result = computeAvailabilityWindow({
+        locationId: reqData.locationId,
+        startAt: win.startAt,
+        endAt: win.endAt,
+        inventory: store.inventory,
+        bookings: [],
+        requestedItems: reqData.items,
+        excludeBookingId: reqData.excludeBookingId,
+      });
+      return sendJson(
+        res,
+        200,
+        {
+          ...result,
+          durationUnits: win.durationUnits,
+          label: win.label,
+          displayFrom: win.displayFrom,
+          displayTo: win.displayTo,
+        },
+        headers
+      );
+    }
+
+    // 5. Bookings
+    if (path === '/api/bookings') {
+      if (method === 'GET') {
+        requirePostgres(storage);
+        const bookings = await listBookingsInDb({
+          locationId: url.searchParams.get('locationId') || undefined,
+          status: url.searchParams.get('status') || undefined,
+          search: url.searchParams.get('search') || undefined,
+        });
+        return sendJson(res, 200, { bookings }, headers);
+      }
+      if (method === 'POST') {
+        requireSameOrigin(req);
+        requirePostgres(storage);
+        const input = await readJsonBody(req, 1_000_000);
+        const headerKey = req.headers['idempotency-key'];
+        const idempotencyKey = Array.isArray(headerKey) ? headerKey[0] : headerKey;
+        const booking = await createBookingInDb(input, idempotencyKey);
+        return sendJson(res, 201, { booking }, headers);
+      }
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+    }
+
+    const bookingTransitionMatch = /^\/api\/bookings\/([^/]+)\/transition$/.exec(path);
+    if (bookingTransitionMatch) {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireSameOrigin(req);
+      requirePostgres(storage);
+      const id = decodeSegment(bookingTransitionMatch[1]);
+      const input = await readJsonBody(req, 1_000_000);
+      const action =
+        typeof input === 'object' && input !== null && 'action' in input
+          ? String((input as { action: unknown }).action)
+          : '';
+      if (!CUSTOMER_ALLOWED_ACTIONS.has(action) && !canManage) {
+        throw new HttpError(403, 'FORBIDDEN', 'Staff access on localhost is required for this booking action.');
+      }
+      const booking = await transitionBookingInDb(id, input);
+      return sendJson(res, 200, { booking }, headers);
+    }
+
+    const bookingByIdMatch = /^\/api\/bookings\/([^/]+)$/.exec(path);
+    if (bookingByIdMatch) {
+      if (method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requirePostgres(storage);
+      const id = decodeSegment(bookingByIdMatch[1]);
+      const booking = await getBookingByIdInDb(id);
+      if (!booking) throw new HttpError(404, 'BOOKING_NOT_FOUND', 'Booking not found.');
+      return sendJson(res, 200, { booking }, headers);
+    }
+
+    // 6. Inventory adjust & atomic inter-branch transfer
+    if (path === '/api/inventory/adjust') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const input = await readJsonBody(req, 1_000_000);
+      const inventory = await updateBranchStockInDb(input);
+      return sendJson(res, 200, { inventory }, headers);
+    }
+
+    if (path === '/api/inventory/transfer') {
+      if (method !== 'POST') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const input = await readJsonBody(req, 1_000_000);
+      const transfer = await transferStockInDb(input);
+      return sendJson(res, 200, transfer, headers);
+    }
+
+    // 7. Maintenance tasks
+    if (path === '/api/maintenance') {
+      requireManage(req);
+      requirePostgres(storage);
+      if (method === 'GET') {
+        const tasks = await listMaintenanceInDb(url.searchParams.get('locationId') || undefined);
+        return sendJson(res, 200, { tasks }, headers);
+      }
+      if (method === 'POST') {
+        const input = await readJsonBody(req, 1_000_000);
+        const created = await createMaintenanceInDb(input);
+        return sendJson(res, 201, created, headers);
+      }
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+    }
+
+    const maintenanceByIdMatch = /^\/api\/maintenance\/([^/]+)$/.exec(path);
+    if (maintenanceByIdMatch) {
+      if (method !== 'PATCH') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      requirePostgres(storage);
+      const id = decodeSegment(maintenanceByIdMatch[1]);
+      const input = await readJsonBody(req, 1_000_000);
+      const updated = await updateMaintenanceInDb(id, input);
+      return sendJson(res, 200, updated, headers);
+    }
+
+    // 8. Audit logs
+    if (path === '/api/audit-logs') {
+      if (method !== 'GET') throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method unavailable.');
+      requireManage(req);
+      if (storage === 'postgres') {
+        const limitParam = url.searchParams.get('limit');
+        const limit = limitParam ? Number(limitParam) : undefined;
+        const logs = await listAuditLogsInDb({
+          locationId: url.searchParams.get('locationId') || undefined,
+          limit: Number.isFinite(limit) ? limit : undefined,
+        });
+        return sendJson(res, 200, { logs }, headers);
+      }
+      const data = readFileBusiness();
+      return sendJson(res, 200, { logs: data.history || [] }, headers);
+    }
+
+    throw new HttpError(404, 'NOT_FOUND', 'API endpoint not found.');
   } catch (error) {
-    console.error(error);
-    send(500, { error: 'Unable to read or save business data. Check the server log.' });
+    if (error instanceof HttpError) {
+      return sendJson(
+        res,
+        error.status,
+        {
+          error: error.message,
+          code: error.code,
+          ...(error.details !== undefined ? { details: error.details } : {}),
+        },
+        headers
+      );
+    }
+    console.error('[api]', method, path, error);
+    return sendJson(
+      res,
+      500,
+      {
+        error: 'Unable to read or save business data. Check the server log.',
+        code: 'INTERNAL_ERROR',
+      },
+      headers
+    );
   }
 };
 
+let isBuildCommand = false;
+
 export const businessServer: Plugin = {
   name: 'business-data',
-  // Static hosts serve the public snapshot. Dev and preview serve live data at the same URL.
-  generateBundle() {
-    this.emitFile({ type: 'asset', fileName: 'business.json', source: JSON.stringify(publicData(readBusiness())) });
+  configResolved(config) {
+    isBuildCommand = config.command === 'build';
   },
-  configureServer(server) { server.middlewares.use(api); },
-  configurePreviewServer(server) { server.middlewares.use(api); },
+  // Static hosts serve the public snapshot. Dev and preview serve live data at the same URL.
+  async generateBundle() {
+    let snapshot: ReturnType<typeof publicData>;
+    if (isPostgresMode()) {
+      try {
+        snapshot = publicData(await getPublicBusinessFromDb());
+      } catch (error) {
+        console.warn(
+          '[business-data] Unable to reach PostgreSQL during build; falling back to local snapshot.',
+          error instanceof Error ? error.message : error
+        );
+        snapshot = publicData(readFileBusiness());
+      } finally {
+        if (isBuildCommand) {
+          await closePool();
+        }
+      }
+    } else {
+      snapshot = publicData(readFileBusiness());
+    }
+    this.emitFile({ type: 'asset', fileName: 'business.json', source: JSON.stringify(snapshot) });
+  },
+  configureServer(server) {
+    server.middlewares.use(api);
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use(api);
+  },
 };

@@ -1,11 +1,32 @@
 import { changePage, useScrollReveals } from './utils/customerMotion';
-import { useEffect, useState } from 'react';
-import { businessDate, Business, BusinessContext, loadBusiness } from './business';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  adjustInventoryApi,
+  BookingTransitionAction,
+  businessDate,
+  Business,
+  BusinessContext,
+  createBookingApi,
+  CreateBookingPayload,
+  createMaintenanceApi,
+  CreateMaintenancePayload,
+  InventoryAdjustPayload,
+  InventoryTransferPayload,
+  listAuditLogsApi,
+  listBookingsApi,
+  listMaintenanceApi,
+  loadBusiness,
+  transferInventoryApi,
+  transitionBookingApi,
+  updateMaintenanceStatusApi,
+} from './business';
 import {
   AppView,
   AuditLogEntry,
   AvailabilitySearchState,
   Booking,
+  LocationInventoryRecord,
+  MaintenanceTask,
 } from './types';
 import {
   INITIAL_AUDIT_LOGS,
@@ -40,8 +61,9 @@ export function App() {
   </BusinessContext.Provider>;
 }
 
-function Store({data, onChange}: {data: Business; onChange: (data: Business) => void}) {
-  const { categories, items, inventory, locations, profile } = data;
+function Store({ data, onChange }: { data: Business; onChange: (data: Business) => void }) {
+  const { categories, items, inventory, locations, profile, storage } = data;
+  const isPostgres = storage === 'postgres';
   useEffect(() => { document.title = profile.name + ' \u2014 ' + profile.tagline; }, [profile]);
   const [view, setView] = useState<AppView>('home');
   const [search, setSearch] = useState<AvailabilitySearchState>(() => ({
@@ -53,9 +75,41 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
     toTime: '18:00',
   }));
   const [preselectedCategory, setPreselectedCategory] = useState<string | null>(null);
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
-  const [maintenance] = useState(INITIAL_MAINTENANCE);
-  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
+  const [bookings, setBookings] = useState<Booking[]>(() => (isPostgres ? [] : INITIAL_BOOKINGS));
+  const [maintenance, setMaintenance] = useState<MaintenanceTask[]>(() =>
+    isPostgres ? [] : INITIAL_MAINTENANCE
+  );
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
+    isPostgres ? [] : INITIAL_AUDIT_LOGS
+  );
+  const [opsLoading, setOpsLoading] = useState<boolean>(isPostgres);
+  const [opsError, setOpsError] = useState<string | null>(null);
+
+  const refreshOps = useCallback(async () => {
+    if (!isPostgres) return;
+    setOpsLoading(true);
+    setOpsError(null);
+    try {
+      const [liveBookings, liveMaintenance, liveAudit] = await Promise.all([
+        listBookingsApi(),
+        listMaintenanceApi(),
+        listAuditLogsApi(),
+      ]);
+      setBookings(liveBookings);
+      setMaintenance(liveMaintenance);
+      setAuditLogs(liveAudit);
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : 'Unable to load live records.');
+    } finally {
+      setOpsLoading(false);
+    }
+  }, [isPostgres]);
+
+  useEffect(() => {
+    if (isPostgres) {
+      void refreshOps();
+    }
+  }, [isPostgres, refreshOps]);
 
   useScrollReveals(view);
 
@@ -81,7 +135,7 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
     navigate('booking');
   };
 
-  const handleCreateBooking = (newBooking: Booking) => {
+  const handleCreateBookingLocal = (newBooking: Booking) => {
     setBookings((prev) => [newBooking, ...prev]);
     setAuditLogs((prev) => [
       {
@@ -98,7 +152,17 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
     ]);
   };
 
-  const appendTimelineAndAudit = (
+  const handleCreateBookingRequest = async (payload: CreateBookingPayload): Promise<Booking> => {
+    const created = await createBookingApi(payload);
+    setBookings((prev) => {
+      if (prev.some((b) => b.id === created.id)) return prev;
+      return [created, ...prev];
+    });
+    void refreshOps();
+    return created;
+  };
+
+  const applyLocalTransition = (
     bookingId: string,
     status: Booking['status'],
     label: string,
@@ -140,6 +204,202 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
     }
   };
 
+  const runTransition = async (
+    bookingId: string,
+    action: BookingTransitionAction,
+    fallbackStatus: Booking['status'],
+    label: string,
+    actor: string,
+    auditAction: string,
+    reason?: string
+  ) => {
+    if (isPostgres) {
+      const updated = await transitionBookingApi(bookingId, {
+        action,
+        actor,
+        reason,
+        note: reason,
+      });
+      setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      void listAuditLogsApi().then(setAuditLogs).catch(() => {});
+      return;
+    }
+    applyLocalTransition(bookingId, fallbackStatus, label, actor, auditAction, reason);
+  };
+
+  const patchStoreInventory = (rows?: LocationInventoryRecord[], revision?: number) => {
+    if (!rows?.length && revision === undefined) return;
+    onChange({
+      ...data,
+      revision: revision ?? data.revision,
+      inventory: rows?.length
+        ? (() => {
+            const next = [...data.inventory];
+            for (const row of rows) {
+              const idx = next.findIndex(
+                (r) => r.locationId === row.locationId && r.itemId === row.itemId
+              );
+              if (idx >= 0) next[idx] = row;
+              else next.push(row);
+            }
+            return next;
+          })()
+        : data.inventory,
+    });
+  };
+
+  const handleAdjustInventory = async (payload: InventoryAdjustPayload) => {
+    if (!isPostgres) {
+      const existing = data.inventory.find(
+        (r) => r.locationId === payload.locationId && r.itemId === payload.itemId
+      );
+      if (!existing) return;
+      const updated: LocationInventoryRecord = {
+        ...existing,
+        onHandQty: payload.onHandQty ?? existing.onHandQty,
+        maintenanceQty: payload.maintenanceQty ?? existing.maintenanceQty,
+        adminBlockQty: payload.adminBlockQty ?? existing.adminBlockQty,
+      };
+      patchStoreInventory([updated]);
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${Date.now()}`,
+          timestamp: new Date().toLocaleString('en-IN'),
+          actor: payload.actor || 'Super Admin',
+          role: 'SUPER_ADMIN',
+          locationId: payload.locationId,
+          action: 'STOCK_ADJUSTED',
+          entity: payload.itemId,
+          details: payload.reason,
+        },
+        ...prev,
+      ]);
+      return { updatedRows: [updated] };
+    }
+    const res = await adjustInventoryApi(payload);
+    const updatedRows = res.inventory ? [res.inventory] : undefined;
+    patchStoreInventory(updatedRows);
+    void listAuditLogsApi().then(setAuditLogs).catch(() => {});
+    return { updatedRows };
+  };
+
+  const handleTransferInventory = async (payload: InventoryTransferPayload) => {
+    if (!isPostgres) {
+      const from = data.inventory.find(
+        (r) => r.locationId === payload.fromLocationId && r.itemId === payload.itemId
+      );
+      const to = data.inventory.find(
+        (r) => r.locationId === payload.toLocationId && r.itemId === payload.itemId
+      );
+      if (!from || !to) return;
+      const updatedFrom = { ...from, onHandQty: from.onHandQty - payload.quantity };
+      const updatedTo = { ...to, onHandQty: to.onHandQty + payload.quantity };
+      patchStoreInventory([updatedFrom, updatedTo]);
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${Date.now()}`,
+          timestamp: new Date().toLocaleString('en-IN'),
+          actor: payload.actor || 'Super Admin',
+          role: 'SUPER_ADMIN',
+          locationId: payload.fromLocationId,
+          action: 'STOCK_TRANSFERRED',
+          entity: payload.itemId,
+          details: `Transferred ${payload.quantity} to ${payload.toLocationId}: ${payload.reason}`,
+        },
+        ...prev,
+      ]);
+      return { updatedRows: [updatedFrom, updatedTo] };
+    }
+    const res = await transferInventoryApi(payload);
+    const updatedRows = [res.from, res.to].filter(Boolean) as LocationInventoryRecord[];
+    patchStoreInventory(updatedRows);
+    void listAuditLogsApi().then(setAuditLogs).catch(() => {});
+    return { updatedRows };
+  };
+
+  const handleCreateMaintenance = async (payload: CreateMaintenancePayload) => {
+    if (!isPostgres) {
+      const task: MaintenanceTask = {
+        id: `mnt-${Date.now()}`,
+        locationId: payload.locationId,
+        itemId: payload.itemId,
+        quantity: payload.quantity,
+        issueType: payload.issueType,
+        description: payload.description,
+        status: 'OPEN',
+        reportedBy: payload.reportedBy,
+        expectedCompletion: payload.expectedCompletion,
+        createdAt: businessDate(),
+      };
+      setMaintenance((prev) => [task, ...prev]);
+      const rec = data.inventory.find(
+        (r) => r.locationId === payload.locationId && r.itemId === payload.itemId
+      );
+      const updatedRows = rec
+        ? [{ ...rec, maintenanceQty: rec.maintenanceQty + payload.quantity }]
+        : undefined;
+      patchStoreInventory(updatedRows);
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${Date.now()}`,
+          timestamp: new Date().toLocaleString('en-IN'),
+          actor: payload.reportedBy,
+          role: 'SUPER_ADMIN',
+          locationId: payload.locationId,
+          action: 'MAINTENANCE_CREATED',
+          entity: task.id,
+          details: `${payload.quantity} unit(s): ${payload.description}`,
+        },
+        ...prev,
+      ]);
+      return { updatedRows };
+    }
+    const res = await createMaintenanceApi(payload);
+    const updatedRows = res.inventory ? [res.inventory] : undefined;
+    patchStoreInventory(updatedRows);
+    await refreshOps();
+    return { updatedRows };
+  };
+
+  const handleUpdateMaintenance = async (id: string, status: MaintenanceTask['status']) => {
+    if (!isPostgres) {
+      const existing = maintenance.find((m) => m.id === id);
+      if (!existing) return;
+      setMaintenance((prev) => prev.map((m) => (m.id === id ? { ...m, status } : m)));
+      let updatedRows: LocationInventoryRecord[] | undefined;
+      if (status === 'COMPLETED' && existing.status !== 'COMPLETED') {
+        const rec = data.inventory.find(
+          (r) => r.locationId === existing.locationId && r.itemId === existing.itemId
+        );
+        if (rec) {
+          updatedRows = [
+            { ...rec, maintenanceQty: Math.max(0, rec.maintenanceQty - existing.quantity) },
+          ];
+          patchStoreInventory(updatedRows);
+        }
+      }
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${Date.now()}`,
+          timestamp: new Date().toLocaleString('en-IN'),
+          actor: 'Super Admin',
+          role: 'SUPER_ADMIN',
+          locationId: existing.locationId,
+          action: status === 'COMPLETED' ? 'MAINTENANCE_COMPLETED' : 'MAINTENANCE_UPDATED',
+          entity: existing.id,
+          details: `Status set to ${status}`,
+        },
+        ...prev,
+      ]);
+      return { updatedRows };
+    }
+    const res = await updateMaintenanceStatusApi(id, status, status === 'COMPLETED');
+    const updatedRows = res.inventory ? [res.inventory] : undefined;
+    patchStoreInventory(updatedRows);
+    await refreshOps();
+    return { updatedRows };
+  };
+
   if (view === 'admin') {
     return (
       <AdminPortalView
@@ -147,8 +407,9 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
         maintenance={maintenance}
         auditLogs={auditLogs}
         onApprove={(id) =>
-          appendTimelineAndAudit(
+          runTransition(
             id,
+            'approve',
             'APPROVED',
             'Approved by admin',
             'Super Admin',
@@ -157,8 +418,9 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
           )
         }
         onReject={(id, reason) =>
-          appendTimelineAndAudit(
+          runTransition(
             id,
+            'reject',
             'REJECTED',
             'Request rejected by admin',
             'Super Admin',
@@ -166,12 +428,30 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
             reason
           )
         }
+        onCancel={(id, reason) =>
+          runTransition(
+            id,
+            'cancel',
+            'CANCELLED',
+            'Booking cancelled by admin',
+            'Super Admin',
+            'BOOKING_CANCELLED',
+            reason || 'Cancelled by branch admin.'
+          )
+        }
+        onAdjustInventory={handleAdjustInventory}
+        onTransferInventory={handleTransferInventory}
+        onCreateMaintenance={handleCreateMaintenance}
+        onUpdateMaintenance={handleUpdateMaintenance}
+        onRefreshOps={refreshOps}
         onExitAdmin={(fresh) => {
           if (fresh) {
             onChange(fresh);
-            if (!fresh.locations.some(l => l.id === search.locationId))
-              setSearch(prev => ({ ...prev, locationId: fresh.locations[0].id }));
+            if (!fresh.locations.some((l) => l.id === search.locationId)) {
+              setSearch((prev) => ({ ...prev, locationId: fresh.locations[0].id }));
+            }
           }
+          if (isPostgres) void refreshOps();
           navigate('home');
         }}
       />
@@ -214,7 +494,9 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
             bookings={bookings}
             selectedCategoryFilter={preselectedCategory ?? 'ALL'}
             setSelectedCategoryFilter={setPreselectedCategory}
-            onSubmitBooking={handleCreateBooking}
+            storage={storage}
+            onSubmitBooking={handleCreateBookingLocal}
+            onSubmitBookingRequest={handleCreateBookingRequest}
             onViewMyBookings={() => navigate('my-bookings')}
           />
         )}
@@ -222,9 +504,13 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
           <MyBookingsView
             bookings={bookings}
             items={items}
+            loading={opsLoading}
+            error={opsError}
+            onRefresh={isPostgres ? refreshOps : undefined}
             onAcceptOffer={(id) =>
-              appendTimelineAndAudit(
+              runTransition(
                 id,
+                'accept_offer',
                 'APPROVED',
                 'Customer accepted revised offer',
                 'Customer',
@@ -232,8 +518,9 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
               )
             }
             onDeclineOffer={(id) =>
-              appendTimelineAndAudit(
+              runTransition(
                 id,
+                'decline_offer',
                 'CANCELLED',
                 'Customer declined revised offer',
                 'Customer',
@@ -241,8 +528,9 @@ function Store({data, onChange}: {data: Business; onChange: (data: Business) => 
               )
             }
             onCancelBooking={(id) =>
-              appendTimelineAndAudit(
+              runTransition(
                 id,
+                'cancel',
                 'CANCELLED',
                 'Booking cancelled by customer',
                 'Customer',

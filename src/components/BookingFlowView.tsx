@@ -1,5 +1,11 @@
 import { changePage, useScrollReveals } from '../utils/customerMotion';
-import { useBusiness } from '../business';
+import {
+  ApiError,
+  AvailabilityItemSnapshot,
+  checkAvailabilityApi,
+  CreateBookingPayload,
+  useBusiness,
+} from '../business';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -8,6 +14,7 @@ import {
   Calendar,
   Clock,
   Info,
+  Loader2,
   MapPin,
   Minus,
   Plus,
@@ -34,6 +41,8 @@ import { StatusBadge } from './StatusBadge';
 import { ItemMedia } from './ItemMedia';
 import './catalog.css';
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 interface BookingFlowViewProps {
   search: AvailabilitySearchState;
   categories: RentalCategory[];
@@ -43,7 +52,9 @@ interface BookingFlowViewProps {
   bookings: Booking[];
   selectedCategoryFilter: string;
   setSelectedCategoryFilter: (id: string) => void;
+  storage?: 'postgres' | 'file';
   onSubmitBooking: (booking: Booking) => void;
+  onSubmitBookingRequest?: (payload: CreateBookingPayload) => Promise<Booking>;
   onViewMyBookings: () => void;
 }
 
@@ -58,10 +69,13 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   bookings,
   selectedCategoryFilter,
   setSelectedCategoryFilter,
+  storage,
   onSubmitBooking,
+  onSubmitBookingRequest,
   onViewMyBookings,
 }) => {
   const { locations: LOCATIONS, profile } = useBusiness();
+  const isPostgres = storage === 'postgres';
   const activeCategories = useMemo(() => categories.filter((c) => c.active), [categories]);
   const activeItems = useMemo(() => items.filter((i) => i.active), [items]);
 
@@ -78,6 +92,11 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   const [customerNote, setCustomerNote] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [liveAvailability, setLiveAvailability] = useState<Record<string, AvailabilityItemSnapshot> | null>(null);
+  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (formError) errorRef.current?.scrollIntoView({ block: 'center' }); }, [formError]);
   const [createdBooking, setCreatedBooking] = useState<Booking | null>(null);
@@ -106,20 +125,118 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
     [activeItems, selectedCategoryFilter]
   );
 
+  const validWindow =
+    Boolean(search.fromDate && search.toDate) &&
+    windowInfo.endMs > windowInfo.startMs &&
+    (search.rentalMode === 'FULL_DAY' || Boolean(search.fromTime && search.toTime));
+
+  // Debounced live availability check against Postgres backend
+  useEffect(() => {
+    if (!isPostgres || !validWindow || activeItems.length === 0) {
+      setLiveAvailability(null);
+      setAvailabilityError(null);
+      setCheckingAvailability(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setCheckingAvailability(true);
+      setAvailabilityError(null);
+      try {
+        const res = await checkAvailabilityApi({
+          locationId: search.locationId,
+          rentalMode: search.rentalMode,
+          fromDate: search.fromDate,
+          ...(search.fromTime ? { fromTime: search.fromTime } : {}),
+          toDate: search.toDate,
+          ...(search.toTime ? { toTime: search.toTime } : {}),
+          items: activeItems.map((it) => ({ itemId: it.id, quantity: 1 })),
+        });
+        if (cancelled) return;
+        const map: Record<string, AvailabilityItemSnapshot> = {};
+        for (const entry of res.items || []) {
+          map[entry.itemId] = entry;
+        }
+        setLiveAvailability(map);
+        setAvailabilityError(null);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 409 && err.details && typeof err.details === 'object') {
+          const maybeItems = (err.details as { items?: AvailabilityItemSnapshot[] }).items;
+          if (Array.isArray(maybeItems)) {
+            const map: Record<string, AvailabilityItemSnapshot> = {};
+            for (const entry of maybeItems) map[entry.itemId] = entry;
+            setLiveAvailability(map);
+            setAvailabilityError(null);
+            return;
+          }
+        }
+        setLiveAvailability(null);
+        setAvailabilityError(
+          err instanceof Error
+            ? `Could not verify live availability: ${err.message}`
+            : 'Could not verify live availability. Please check your dates and try again.'
+        );
+      } finally {
+        if (!cancelled) setCheckingAvailability(false);
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    isPostgres,
+    validWindow,
+    search.locationId,
+    search.rentalMode,
+    search.fromDate,
+    search.fromTime,
+    search.toDate,
+    search.toTime,
+    activeItems,
+    bookings,
+    inventory,
+  ]);
+
   const availabilityByItem = useMemo(() => {
     const map: Record<string, ReturnType<typeof computeItemAvailability>> = {};
     for (const item of activeItems) {
-      map[item.id] = computeItemAvailability(
-        search.locationId,
-        item.id,
-        inventory,
-        bookings,
-        windowInfo.startMs,
-        windowInfo.endMs
-      );
+      if (isPostgres && liveAvailability && liveAvailability[item.id]) {
+        const live = liveAvailability[item.id];
+        map[item.id] = {
+          onHand: live.onHand,
+          maintenance: live.maintenance,
+          adminBlocked: live.adminBlocked,
+          peakReserved: live.peakReserved,
+          available: live.available,
+        };
+      } else if (isPostgres && availabilityError) {
+        map[item.id] = { onHand: 0, maintenance: 0, adminBlocked: 0, peakReserved: 0, available: 0 };
+      } else {
+        map[item.id] = computeItemAvailability(
+          search.locationId,
+          item.id,
+          inventory,
+          bookings,
+          windowInfo.startMs,
+          windowInfo.endMs
+        );
+      }
     }
     return map;
-  }, [activeItems, search.locationId, inventory, bookings, windowInfo.startMs, windowInfo.endMs]);
+  }, [
+    activeItems,
+    isPostgres,
+    liveAvailability,
+    availabilityError,
+    search.locationId,
+    inventory,
+    bookings,
+    windowInfo.startMs,
+    windowInfo.endMs,
+  ]);
 
   const selectedItems = useMemo(
     () =>
@@ -138,23 +255,25 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
   const hasInsufficientStock = selectedItems.some((entry) => entry.qty > entry.avail);
   const subtotal = selectedItems.reduce((sum, entry) => sum + entry.lineTotal, 0);
   const deliveryFee =
-    outboundMethod === 'DELIVERY' ? (profile.deliveryFee + (returnMethod === 'SHOP_COLLECTION' ? profile.collectionFee : 0)) : 0;
+    (outboundMethod === 'DELIVERY' ? profile.deliveryFee : 0) +
+    (returnMethod === 'SHOP_COLLECTION' ? profile.collectionFee : 0);
   const estimatedTotal = subtotal + deliveryFee;
 
   const getStepSize = (unit: RentalItem['unit']) =>
     unit === 'sqft' ? 100 : unit === 'pcs' ? 5 : 1;
 
   const updateQty = (itemId: string, next: number) => {
-    const clamped = Math.max(0, Math.floor(next));
+    const clamped = Math.max(0, Math.floor(Number.isFinite(next) ? next : 0));
     setQuantities((prev) => ({ ...prev, [itemId]: clamped }));
   };
-
-  const validWindow = windowInfo.endMs > windowInfo.startMs &&
-    (search.rentalMode === 'FULL_DAY' || Boolean(search.fromTime && search.toTime));
 
   const handleContinueToFulfilment = () => {
     if (!validWindow) {
       setFormError('Choose valid dates and an end time after the start.');
+      return;
+    }
+    if (isPostgres && availabilityError) {
+      setFormError(availabilityError);
       return;
     }
     if (selectedItems.length === 0) {
@@ -176,6 +295,14 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       setFormError('Please enter your full name and phone number.');
       return;
     }
+    if (customerPhone.replace(/\D/g, '').length < 10) {
+      setFormError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+    if (customerEmail.trim() && !EMAIL_RE.test(customerEmail.trim())) {
+      setFormError('Please enter a valid email address or leave it blank.');
+      return;
+    }
     if (outboundMethod === 'DELIVERY' && !deliveryAddress.trim()) {
       setFormError('Please provide a delivery venue address.');
       return;
@@ -184,12 +311,72 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
     goToStep('review');
   };
 
-  const handleFinalSubmit = () => {
+  const handleFinalSubmit = async () => {
+    if (submitting) return;
     if (!acceptedTerms) {
       setFormError('Please acknowledge that your request requires branch approval.');
       return;
     }
     setFormError(null);
+
+    if (isPostgres && onSubmitBookingRequest) {
+      const payloadItems = selectedItems.map((i) => ({ itemId: i.item.id, quantity: i.qty }));
+      const signature = JSON.stringify({
+        locationId: search.locationId,
+        rentalMode: search.rentalMode,
+        fromDate: search.fromDate,
+        fromTime: search.fromTime,
+        toDate: search.toDate,
+        toTime: search.toTime,
+        outboundMethod,
+        returnMethod,
+        deliveryAddress: outboundMethod === 'DELIVERY' ? deliveryAddress.trim() : undefined,
+        customerName: customerName.trim(),
+        customerPhone: customerPhone.trim(),
+        customerEmail: customerEmail.trim(),
+        customerNote: customerNote.trim(),
+        items: payloadItems,
+      });
+      if (!idempotencyRef.current || idempotencyRef.current.signature !== signature) {
+        idempotencyRef.current = { signature, key: crypto.randomUUID() };
+      }
+
+      setSubmitting(true);
+      try {
+        const created = await onSubmitBookingRequest({
+          locationId: search.locationId,
+          rentalMode: search.rentalMode,
+          fromDate: search.fromDate,
+          fromTime: search.fromTime || '10:00',
+          toDate: search.toDate,
+          toTime: search.toTime || '18:00',
+          outboundMethod,
+          returnMethod,
+          deliveryAddress: outboundMethod === 'DELIVERY' ? deliveryAddress.trim() : undefined,
+          customerName: customerName.trim(),
+          customerPhone: customerPhone.trim(),
+          customerEmail: customerEmail.trim() || undefined,
+          customerNote: customerNote.trim() || undefined,
+          items: payloadItems,
+          idempotencyKey: idempotencyRef.current.key,
+        });
+        idempotencyRef.current = null;
+        changePage(() => {
+          setCreatedBooking(created);
+          setStep('submitted');
+        });
+      } catch (err) {
+        setFormError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to submit your booking request. Please try again.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     const num = `${profile.name.split(/\s+/).map(word => word[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase() || 'EV'}-${new Date().getFullYear()}-${Math.floor(1050 + Math.random() * 890)}`;
     const nowLabel = new Date().toLocaleString('en-IN');
     const newBooking: Booking = {
@@ -261,7 +448,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
           <div className="mt-7 bg-[#FBF9F4] rounded-2xl border border-[#EAE5DC] p-5 text-left grid grid-cols-1 sm:grid-cols-2 gap-4 text-[14px]">
             <div>
               <span className="text-[#5B6A62] block text-[12px]">Booking reference</span>
-              <span className="font-semibold text-[#173E34] text-[15px] tabular-nums">
+              <span data-testid="booking-submitted-number" className="font-semibold text-[#173E34] text-[15px] tabular-nums">
                 {createdBooking.bookingNumber}
               </span>
             </div>
@@ -476,8 +663,26 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
         </>
       )}
 
+      {step === 'select' && isPostgres && checkingAvailability && (
+        <div role="status" className="mb-4 flex items-center gap-2 text-[13px] text-[#356B55] font-medium">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Checking live branch availability...
+        </div>
+      )}
+
+      {step === 'select' && availabilityError && (
+        <div
+          role="alert"
+          data-testid="booking-availability-error"
+          className="mb-5 flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-[14px] text-amber-900"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>{availabilityError}</span>
+        </div>
+      )}
+
       {formError && (
-        <div ref={errorRef} role="alert" className="mb-6 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-[14px] text-rose-800">
+        <div ref={errorRef} role="alert" data-testid="booking-form-error" className="mb-6 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-[14px] text-rose-800">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{formError}</span>
         </div>
@@ -525,11 +730,12 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                         </button>
                         <input
                           type="number" min={0} inputMode="numeric" value={qty}
+                          data-testid={`booking-qty-${item.code}`}
                           aria-label={`${item.name} quantity in ${unitMeta.plural}`}
                           onFocus={(e) => e.target.select()}
                           onChange={(e) => updateQty(item.id, Number(e.target.value))}
                         />
-                        <button type="button" onClick={() => updateQty(item.id, qty + stepSize)} aria-label={`Increase ${item.name}`}>
+                        <button type="button" data-testid={`booking-inc-${item.code}`} onClick={() => updateQty(item.id, qty + stepSize)} aria-label={`Increase ${item.name}`}>
                           <Plus className="w-4 h-4" />
                         </button>
                       </div>
@@ -634,6 +840,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     </label>
                     <input
                       type="text"
+                      data-testid="booking-customer-name"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="e.g., Arjun Rao"
@@ -646,6 +853,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     </label>
                     <input
                       type="tel"
+                      data-testid="booking-customer-phone"
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       placeholder="+91 98XXX XXXXX"
@@ -659,6 +867,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   </label>
                   <input
                     type="email"
+                    data-testid="booking-customer-email"
                     value={customerEmail}
                     onChange={(e) => setCustomerEmail(e.target.value)}
                     placeholder="name@example.com"
@@ -672,6 +881,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                     </label>
                     <textarea
                       rows={2}
+                      data-testid="booking-delivery-address"
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
                       placeholder="Venue name, street, landmark, postal code"
@@ -750,6 +960,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               <label className="flex items-start gap-2.5 text-[14px] text-[#45544C] cursor-pointer pt-2">
                 <input
                   type="checkbox"
+                  data-testid="booking-accept-terms"
                   checked={acceptedTerms}
                   onChange={(e) => setAcceptedTerms(e.target.checked)}
                   className="mt-1 rounded border-[#CFC9BE]"
@@ -822,8 +1033,10 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
             <div className="space-y-2.5">
               {step === 'select' && (
                 <button
+                  data-testid="booking-continue-details"
+                  disabled={Boolean(isPostgres && (checkingAvailability || availabilityError))}
                   onClick={handleContinueToFulfilment}
-                  className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
+                  className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer disabled:opacity-60"
                 >
                   Continue to details
                   <ArrowRight className="w-4 h-4" />
@@ -832,6 +1045,7 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               {step === 'fulfilment' && (
                 <>
                   <button
+                    data-testid="booking-continue-review"
                     onClick={handleContinueToReview}
                     className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
                   >
@@ -850,15 +1064,27 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
               {step === 'review' && (
                 <>
                   <button
+                    data-testid="booking-submit-btn"
+                    disabled={submitting}
                     onClick={handleFinalSubmit}
-                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
+                    className="w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer disabled:opacity-60"
                   >
-                    Submit booking request
-                    <ArrowRight className="w-4 h-4" />
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Submitting request...
+                      </>
+                    ) : (
+                      <>
+                        Submit booking request
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
                   <button
+                    disabled={submitting}
                     onClick={() => goToStep('fulfilment')}
-                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[14px] font-medium hover:bg-[#FBF9F4] cursor-pointer"
+                    className="w-full h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DDD7CC] text-[#173E34] text-[14px] font-medium hover:bg-[#FBF9F4] cursor-pointer disabled:opacity-60"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     Edit details

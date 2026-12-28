@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   MapPin,
+  RefreshCw,
   Search,
   Truck,
   XCircle,
@@ -18,9 +19,12 @@ import { StatusBadge } from './StatusBadge';
 interface MyBookingsViewProps {
   bookings: Booking[];
   items: RentalItem[];
-  onAcceptOffer: (bookingId: string) => void;
-  onDeclineOffer: (bookingId: string) => void;
-  onCancelBooking: (bookingId: string) => void;
+  loading?: boolean;
+  error?: string | null;
+  onRefresh?: () => Promise<void> | void;
+  onAcceptOffer: (bookingId: string) => Promise<void> | void;
+  onDeclineOffer: (bookingId: string) => Promise<void> | void;
+  onCancelBooking: (bookingId: string) => Promise<void> | void;
   onStartNewBooking: () => void;
 }
 
@@ -35,6 +39,9 @@ const FILTER_TABS: Array<{ label: string; value: 'ALL' | BookingStatus }> = [
 export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   bookings,
   items,
+  loading,
+  error,
+  onRefresh,
   onAcceptOffer,
   onDeclineOffer,
   onCancelBooking,
@@ -44,6 +51,20 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   const [filter, setFilter] = useState<'ALL' | BookingStatus>('ALL');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(bookings[0]?.id || '');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const runAction = async (bookingId: string, fn: (id: string) => Promise<void> | void) => {
+    setBusyId(bookingId);
+    setActionError(null);
+    try {
+      await fn(bookingId);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update this booking.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   useScrollReveals(filter + ':' + query, 'bookings');
   const filtered = bookings.filter((b) => {
@@ -59,6 +80,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   });
 
   const selected = filtered.find((b) => b.id === selectedId) || filtered[0] || null;
+  const displayError = actionError || error;
 
   return (
     <div className="frame py-10">
@@ -68,13 +90,34 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
             My bookings
           </h1>
         </div>
-        <button
-          onClick={onStartNewBooking}
-          className="rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-5 py-2.5 text-[14px] font-semibold cursor-pointer self-start sm:self-auto"
-        >
-          New rental request
-        </button>
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={() => onRefresh()}
+              disabled={loading}
+              aria-label="Refresh bookings"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD7CC] bg-white hover:border-[#173E34] px-4 py-2.5 text-[14px] font-medium text-[#173E34] cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          )}
+          <button
+            onClick={onStartNewBooking}
+            className="rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-5 py-2.5 text-[14px] font-semibold cursor-pointer"
+          >
+            New rental request
+          </button>
+        </div>
       </div>
+
+      {displayError && (
+        <div role="alert" className="mb-5 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-[14px] text-rose-800">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{displayError}</span>
+        </div>
+      )}
 
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div className="flex flex-wrap gap-2">
@@ -116,7 +159,9 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
               const isSelected = selected?.id === bk.id;
               return (
                 <button
-                  data-reveal="bookings" key={bk.id}
+                  data-reveal="bookings"
+                  data-testid={`my-booking-card-${bk.bookingNumber}`}
+                  key={bk.id}
                   onClick={() => setSelectedId(bk.id)}
                   className={`w-full text-left bg-white rounded-2xl border p-4 transition-all cursor-pointer ${
                     isSelected
@@ -175,15 +220,17 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                   </div>
                   <div className="flex flex-wrap gap-2.5">
                     <button
-                      onClick={() => onAcceptOffer(selected.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
+                      disabled={busyId === selected.id}
+                      onClick={() => runAction(selected.id, onAcceptOffer)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer disabled:opacity-60"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       Accept revised offer
                     </button>
                     <button
-                      onClick={() => onDeclineOffer(selected.id)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 px-4 py-2 text-[13px] font-semibold cursor-pointer"
+                      disabled={busyId === selected.id}
+                      onClick={() => runAction(selected.id, onDeclineOffer)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 px-4 py-2 text-[13px] font-semibold cursor-pointer disabled:opacity-60"
                     >
                       <XCircle className="w-4 h-4" />
                       Decline offer
@@ -276,10 +323,12 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                 selected.status === 'CONFIRMED') && (
                 <div className="pt-4 border-t border-[#EAE5DC] flex justify-end">
                   <button
-                    onClick={() => onCancelBooking(selected.id)}
-                    className="rounded-xl border border-[#DDD7CC] hover:border-rose-300 hover:text-rose-700 px-4 py-2 text-[13px] font-medium text-[#5B6A62] cursor-pointer"
+                    disabled={busyId === selected.id}
+                    data-testid="my-booking-cancel-btn"
+                    onClick={() => runAction(selected.id, onCancelBooking)}
+                    className="rounded-xl border border-[#DDD7CC] hover:border-rose-300 hover:text-rose-700 px-4 py-2 text-[13px] font-medium text-[#5B6A62] cursor-pointer disabled:opacity-60"
                   >
-                    Cancel request
+                    {busyId === selected.id ? 'Updating...' : 'Cancel request'}
                   </button>
                 </div>
               )}
