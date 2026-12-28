@@ -1,4 +1,4 @@
-import { handleWebApiRequest } from '../server/httpHandler.ts';
+import { handleWebApiRequest } from './httpHandler.ts';
 
 function isSecureRequest(request: Request): boolean {
   const proto = request.headers.get('x-forwarded-proto');

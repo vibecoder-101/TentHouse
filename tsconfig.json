@@ -16,5 +16,5 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "vite.config.ts", "businessServer.ts", "api"]
+  "include": ["src", "vite.config.ts", "businessServer.ts", "server/vercelEntry.ts"]
 }

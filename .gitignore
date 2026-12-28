@@ -10,3 +10,4 @@ Thumbs.db
 *.log
 
 .business-data/
+api/index.js

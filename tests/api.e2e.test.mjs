@@ -2,7 +2,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'vite';
-import { GET as vercelGet, POST as vercelPost } from '../api/index.ts';
+import { GET as vercelGet, POST as vercelPost } from '../api/index.js';
 import { closePool, getPool, hasDatabase } from '../server/db.ts';
 import { createStaffUserInDb } from '../server/repository.ts';
 
