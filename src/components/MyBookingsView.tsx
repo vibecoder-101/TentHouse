@@ -313,7 +313,13 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
               <BookingProgress
                 status={selected.status}
                 audience="customer"
-                reason={selected.rejectReason || selected.revisedReason}
+                reason={
+                  selected.rejectReason ||
+                  selected.revisedReason ||
+                  (selected.status === 'CANCELLED'
+                    ? selected.timeline[selected.timeline.length - 1]?.note
+                    : undefined)
+                }
               />
 
               <div className="flex flex-wrap items-center gap-2 text-[12px]">
@@ -549,9 +555,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                 </ol>
               </div>
 
-              {(selected.status === 'PENDING_APPROVAL' ||
-                selected.status === 'APPROVED' ||
-                selected.status === 'CONFIRMED') && (
+              {(selected.status === 'PENDING_APPROVAL' || selected.status === 'APPROVED') && (
                 <div className="pt-4 border-t border-[#EAE5DC] flex justify-end">
                   <button
                     disabled={busyId === selected.id}
@@ -563,6 +567,27 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
                   </button>
                 </div>
               )}
+
+              {selected.status === 'CONFIRMED' && (() => {
+                const loc = LOCATIONS.find((l) => l.id === selected.locationId);
+                return (
+                  <div className="pt-4 border-t border-[#EAE5DC] text-[12.5px] text-[#5B6A62]">
+                    This booking is confirmed and being prepared for handover. To change or cancel
+                    it, please call{' '}
+                    <strong className="text-[#173E34]">{loc?.name || 'your branch'}</strong>
+                    {loc?.phone ? (
+                      <>
+                        {' '}
+                        at{' '}
+                        <a href={`tel:${loc.phone}`} className="text-[#356B55] hover:underline font-medium tabular-nums">
+                          {loc.phone}
+                        </a>
+                      </>
+                    ) : null}
+                    .
+                  </div>
+                );
+              })()}
             </div>
           ) : null}
         </div>

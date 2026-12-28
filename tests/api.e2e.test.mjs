@@ -601,6 +601,34 @@ describe('api e2e: live Vite server with Auth, RBAC, REST lifecycle, and restart
     assert.equal(afterBk.res.status, 200);
     assert.equal(afterBk.body.booking.status, 'APPROVED');
 
+    // Confirm booking -> unauthenticated customer cancel must be rejected with 403
+    const confirmRes = await jsonReq(
+      `/api/bookings/${bkId}/transition`,
+      { action: 'confirm', actor: `e2e-${runId}` },
+      'POST',
+      saCookie
+    );
+    assert.equal(confirmRes.res.status, 200);
+    assert.equal(confirmRes.body.booking.status, 'CONFIRMED');
+
+    const unauthCancelConfirmed = await jsonReq(
+      `/api/bookings/${bkId}/transition`,
+      { action: 'cancel', actor: 'Customer' },
+      'POST'
+    );
+    assert.equal(unauthCancelConfirmed.res.status, 403);
+    assert.equal(unauthCancelConfirmed.body.code, 'FORBIDDEN');
+
+    // Signed-in branch manager for the owning branch CAN cancel with reason
+    const staffCancelConfirmed = await jsonReq(
+      `/api/bookings/${bkId}/transition`,
+      { action: 'cancel', reason: `Event postponed ${runId}`, actor: `e2e-${runId}` },
+      'POST',
+      mgrCookie
+    );
+    assert.equal(staffCancelConfirmed.res.status, 200);
+    assert.equal(staffCancelConfirmed.body.booking.status, 'CANCELLED');
+
     const auditRes = await req('/api/audit-logs?limit=100', {}, saCookie);
     assert.equal(auditRes.res.status, 200);
     assert.ok(auditRes.body.logs.some((l) => l.action === 'CATEGORY_CREATED' && l.entity.includes(runId)));

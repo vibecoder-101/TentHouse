@@ -539,7 +539,7 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
             'approve',
             'APPROVED',
             'Approved by admin',
-            'Super Admin',
+            currentUser?.name || 'Super Admin',
             'BOOKING_APPROVED',
             'Multi-item reservation hold verified and approved.'
           )
@@ -550,7 +550,7 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
             'reject',
             'REJECTED',
             'Request rejected by admin',
-            'Super Admin',
+            currentUser?.name || 'Super Admin',
             'BOOKING_REJECTED',
             reason
           )
@@ -561,7 +561,7 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
             'cancel',
             'CANCELLED',
             'Booking cancelled by admin',
-            'Super Admin',
+            currentUser?.name || 'Super Admin',
             'BOOKING_CANCELLED',
             reason || 'Cancelled by branch admin.'
           )

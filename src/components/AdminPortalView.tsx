@@ -521,6 +521,9 @@ function Portal({
   // Modals
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelModalError, setCancelModalError] = useState('');
   const [adjustTarget, setAdjustTarget] = useState<LocationInventoryRecord | null>(null);
   const [transferModal, setTransferModal] = useState<{ fromLocationId?: string; itemId?: string } | null>(null);
   const [maintModalOpen, setMaintModalOpen] = useState(false);
@@ -742,6 +745,24 @@ function Portal({
     );
     setRejectModalId(null);
     setRejectReason('');
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelModalBooking || !onCancel) return;
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      setCancelModalError('Enter a cancellation reason for the audit log.');
+      return;
+    }
+    const target = cancelModalBooking;
+    setCancelModalError('');
+    await runBookingAction(
+      `cancel-${target.id}`,
+      () => onCancel(target.id, trimmed),
+      `Cancelled ${target.bookingNumber} and released reserved stock.`
+    );
+    setCancelModalBooking(null);
+    setCancelReason('');
   };
 
   const handleUpdateMaintStatus = async (task: MaintenanceTask, status: MaintenanceTask['status']) => {
@@ -1982,21 +2003,18 @@ function Portal({
                                 </button>
                               )}
                             {onCancel &&
-                              ['APPROVED', 'CONFIRMED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
+                              ['APPROVED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
                                 bk.status
                               ) && (
                                 <button
+                                  type="button"
                                   disabled={busyActionKey === `cancel-${bk.id}`}
                                   onClick={() => {
-                                    if (confirm(`Cancel booking ${bk.bookingNumber}?`)) {
-                                      runBookingAction(
-                                        `cancel-${bk.id}`,
-                                        () => onCancel(bk.id, 'Cancelled by branch admin'),
-                                        `Cancelled ${bk.bookingNumber}.`
-                                      );
-                                    }
+                                    setCancelModalBooking(bk);
+                                    setCancelReason('');
+                                    setCancelModalError('');
                                   }}
-                                  className="px-2.5 py-1 rounded-lg border border-[#DDE3DC] text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[12px] font-medium disabled:opacity-60"
+                                  className="px-2.5 py-1 rounded-lg border border-[#DDE3DC] text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[12px] font-medium cursor-pointer disabled:opacity-60"
                                 >
                                   Cancel
                                 </button>
@@ -2831,18 +2849,95 @@ function Portal({
           onCancel={
             onCancel
               ? () => {
-                  if (confirm(`Cancel booking ${detailBooking.bookingNumber}?`)) {
-                    runBookingAction(
-                      `cancel-${detailBooking.id}`,
-                      () => onCancel(detailBooking.id, 'Cancelled by branch admin'),
-                      `Cancelled ${detailBooking.bookingNumber}.`
-                    );
-                  }
+                  setCancelModalBooking(detailBooking);
+                  setCancelReason('');
+                  setCancelModalError('');
                 }
               : undefined
           }
           close={() => setDetailBookingId(null)}
         />
+      )}
+
+      {/* Cancel Booking Reason Modal */}
+      {cancelModalBooking && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-modal-title"
+          data-testid="cancel-booking-modal"
+          className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="cancel-modal-title" className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
+                <XCircle className="w-5 h-5 text-rose-600" />
+                Cancel Booking {cancelModalBooking.bookingNumber}
+              </h3>
+              <button
+                type="button"
+                aria-label="Close cancel modal"
+                onClick={() => {
+                  setCancelModalBooking(null);
+                  setCancelModalError('');
+                }}
+                className="p-1 text-[#5B6A62] hover:text-[#173E34] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {cancelModalBooking.status === 'CONFIRMED' && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2 text-[13px] text-amber-900">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                <span>
+                  This booking is already <strong>Confirmed</strong> (items reserved for handover).
+                  Cancelling releases the stock — settle any advance or refund directly with the
+                  customer.
+                </span>
+              </div>
+            )}
+            <p className="text-[13.5px] text-[#5B6A62]">
+              A cancellation reason is required and will be saved in the booking timeline and audit log.
+            </p>
+            <textarea
+              rows={3}
+              data-testid="cancel-reason-input"
+              value={cancelReason}
+              onChange={(e) => {
+                setCancelReason(e.target.value);
+                if (cancelModalError) setCancelModalError('');
+              }}
+              placeholder="e.g., Customer postponed event before pickup..."
+              className="w-full rounded-xl border border-[#DDE3DC] p-3 text-[14px]"
+            />
+            {cancelModalError && (
+              <p role="alert" className="text-[12.5px] font-medium text-rose-700">
+                {cancelModalError}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelModalBooking(null);
+                  setCancelModalError('');
+                }}
+                className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium cursor-pointer"
+              >
+                Keep booking
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-cancel-btn"
+                disabled={busyActionKey === `cancel-${cancelModalBooking.id}`}
+                onClick={handleConfirmCancel}
+                className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Cancel booking
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Reject Reason Modal */}
@@ -4034,7 +4129,13 @@ function BookingDetailsModal({
           <BookingProgress
             status={booking.status}
             audience="admin"
-            reason={booking.rejectReason || booking.revisedReason}
+            reason={
+              booking.rejectReason ||
+              booking.revisedReason ||
+              (booking.status === 'CANCELLED'
+                ? booking.timeline[booking.timeline.length - 1]?.note
+                : undefined)
+            }
           />
 
           {/* 4 summary cards */}
@@ -4374,11 +4475,12 @@ function BookingDetailsModal({
                 booking.status
               ) && (
                 <button
+                  type="button"
                   disabled={busyActionKey === `cancel-${booking.id}`}
                   onClick={onCancel}
                   className="px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[13px] font-medium cursor-pointer disabled:opacity-60"
                 >
-                  Cancel
+                  Cancel booking
                 </button>
               )}
           </div>

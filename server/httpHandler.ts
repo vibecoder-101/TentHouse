@@ -590,6 +590,20 @@ export async function handleWebApiRequest(
         const existing = await getBookingByIdInDb(id);
         if (!existing) throw new HttpError(404, 'BOOKING_NOT_FOUND', 'Booking not found.');
         requireLocationAccess(user, existing.locationId);
+      } else if (session) {
+        const existing = await getBookingByIdInDb(id);
+        if (!existing) throw new HttpError(404, 'BOOKING_NOT_FOUND', 'Booking not found.');
+        requireLocationAccess(session, existing.locationId);
+      } else if (action === 'cancel') {
+        const existing = await getBookingByIdInDb(id);
+        if (!existing) throw new HttpError(404, 'BOOKING_NOT_FOUND', 'Booking not found.');
+        if (existing.status === 'CONFIRMED') {
+          throw new HttpError(
+            403,
+            'FORBIDDEN',
+            'Confirmed bookings cannot be cancelled online. Please contact your branch to modify or cancel.'
+          );
+        }
       }
       const booking = await transitionBookingInDb(id, input);
       return jsonResponse(200, { booking }, storage);
