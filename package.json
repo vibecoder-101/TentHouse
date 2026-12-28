@@ -9,10 +9,10 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "db:seed": "node server/seed.ts",
-    "test:unit": "node --test tests/validation.test.mjs tests/availability.test.mjs",
+    "test:unit": "node --test tests/validation.test.mjs tests/availability.test.mjs tests/auth.test.mjs",
     "test:db": "node --test --test-concurrency=1 tests/db.integration.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 tests/api.e2e.test.mjs",
-    "test:all": "node --test business.test.mjs && node --test --test-concurrency=1 tests/validation.test.mjs tests/availability.test.mjs tests/db.integration.test.mjs tests/api.e2e.test.mjs"
+    "test:all": "node --test business.test.mjs && node --test --test-concurrency=1 tests/validation.test.mjs tests/availability.test.mjs tests/auth.test.mjs tests/db.integration.test.mjs tests/api.e2e.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",

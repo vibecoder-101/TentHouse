@@ -20,6 +20,8 @@ import type {
 } from '../src/types.ts';
 import type { Business, Profile } from '../src/business.ts';
 import { getPool, withTransaction } from './db.ts';
+import { hashPassword, verifyPassword } from './auth.ts';
+import type { SessionUser, StaffRole } from './auth.ts';
 import {
   ACTIVE_COMMITMENT_STATUSES,
   calculateBookingPricing,
@@ -39,11 +41,14 @@ import {
   availabilityCheckSchema,
   bookingTransitionSchema,
   businessSchema,
+  changePasswordSchema,
   createBookingSchema,
   createMaintenanceSchema,
+  createStaffUserSchema,
   formatZodIssue,
   inventoryAdjustSchema,
   inventoryTransferSchema,
+  loginSchema,
   updateMaintenanceStatusSchema,
   upsertCategorySchema,
   upsertItemSchema,
@@ -1544,6 +1549,8 @@ export async function listBookingsInDb(filters?: {
   locationId?: string;
   status?: string;
   search?: string;
+  bookingNumber?: string;
+  phone?: string;
 }): Promise<Booking[]> {
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -1555,6 +1562,17 @@ export async function listBookingsInDb(filters?: {
   if (filters?.status && filters.status !== 'ALL') {
     params.push(filters.status);
     conditions.push(`status = $${params.length}`);
+  }
+  if (filters?.bookingNumber?.trim()) {
+    params.push(filters.bookingNumber.trim());
+    conditions.push(`upper(booking_number) = upper($${params.length})`);
+  }
+  if (filters?.phone?.trim()) {
+    const digits = filters.phone.replace(/\D/g, '');
+    if (digits.length > 0) {
+      params.push(digits.slice(-10));
+      conditions.push(`right(regexp_replace(customer_phone, '\\D', '', 'g'), 10) = $${params.length}`);
+    }
   }
   if (filters?.search?.trim()) {
     params.push(`%${filters.search.trim()}%`);
@@ -2020,5 +2038,214 @@ export async function listAuditLogsInDb(filters?: {
     return res.rows.map(mapAuditRow);
   } finally {
     client.release();
+  }
+}
+
+export async function getMaintenanceByIdInDb(id: string): Promise<MaintenanceTask | null> {
+  const client = await getPool().connect();
+  try {
+    const res = await client.query(`SELECT * FROM public.maintenance_tasks WHERE id = $1`, [id]);
+    return res.rows[0] ? mapMaintenanceRow(res.rows[0]) : null;
+  } finally {
+    client.release();
+  }
+}
+
+export interface StaffUserRecord {
+  id: string;
+  email: string;
+  name: string;
+  role: StaffRole;
+  locationId: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+function mapStaffUserRow(row: Record<string, unknown>): StaffUserRecord {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    name: String(row.name),
+    role: String(row.role) as StaffRole,
+    locationId: row.location_id ? String(row.location_id) : null,
+    active: Boolean(row.active),
+    lastLoginAt: row.last_login_at
+      ? nowIstLabel(
+          row.last_login_at instanceof Date
+            ? row.last_login_at
+            : new Date(String(row.last_login_at))
+        )
+      : null,
+    createdAt: nowIstLabel(
+      row.created_at instanceof Date ? row.created_at : new Date(String(row.created_at))
+    ),
+  };
+}
+
+export async function authenticateStaffInDb(rawInput: unknown): Promise<SessionUser> {
+  const parsed = loginSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new HttpError(422, 'VALIDATION_ERROR', formatZodIssue(parsed.error));
+  }
+  const input = parsed.data;
+
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `SELECT id, email, name, role, location_id, password_hash, active
+       FROM public.staff_users
+       WHERE lower(email) = lower($1)`,
+      [input.email]
+    );
+    const row = res.rows[0];
+    if (!row || !row.active || !verifyPassword(input.password, String(row.password_hash))) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+    }
+
+    await client.query(
+      `UPDATE public.staff_users SET last_login_at = now(), updated_at = now() WHERE id = $1`,
+      [row.id]
+    );
+
+    const user: SessionUser = {
+      id: String(row.id),
+      email: String(row.email),
+      name: String(row.name),
+      role: String(row.role) as StaffRole,
+      locationId: row.location_id ? String(row.location_id) : null,
+    };
+
+    await appendAuditLog(client, {
+      actor: user.name,
+      role: user.role,
+      locationId: user.locationId ?? 'ALL',
+      action: 'STAFF_LOGIN',
+      entity: user.email,
+      details: 'Signed in to staff portal.',
+    });
+
+    return user;
+  });
+}
+
+export async function changeStaffPasswordInDb(
+  staffId: string,
+  rawInput: unknown
+): Promise<{ ok: true }> {
+  const parsed = changePasswordSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new HttpError(422, 'VALIDATION_ERROR', formatZodIssue(parsed.error));
+  }
+  const input = parsed.data;
+
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `SELECT id, email, name, role, location_id, password_hash, active
+       FROM public.staff_users
+       WHERE id = $1
+       FOR UPDATE`,
+      [staffId]
+    );
+    const row = res.rows[0];
+    if (!row || !row.active) {
+      throw new HttpError(401, 'AUTH_REQUIRED', 'Staff account is unavailable.');
+    }
+    if (!verifyPassword(input.currentPassword, String(row.password_hash))) {
+      throw new HttpError(401, 'INVALID_CREDENTIALS', 'Current password is incorrect.');
+    }
+
+    const nextHash = hashPassword(input.newPassword);
+    await client.query(
+      `UPDATE public.staff_users SET password_hash = $2, updated_at = now() WHERE id = $1`,
+      [staffId, nextHash]
+    );
+
+    await appendAuditLog(client, {
+      actor: String(row.name),
+      role: String(row.role),
+      locationId: row.location_id ? String(row.location_id) : 'ALL',
+      action: 'STAFF_PASSWORD_CHANGED',
+      entity: String(row.email),
+      details: 'Updated staff account password.',
+    });
+
+    return { ok: true };
+  });
+}
+
+export async function listStaffUsersInDb(): Promise<StaffUserRecord[]> {
+  const client = await getPool().connect();
+  try {
+    const res = await client.query(
+      `SELECT id, email, name, role, location_id, active, last_login_at, created_at
+       FROM public.staff_users
+       ORDER BY created_at ASC, name ASC`
+    );
+    return res.rows.map(mapStaffUserRow);
+  } finally {
+    client.release();
+  }
+}
+
+export async function createStaffUserInDb(
+  rawInput: unknown,
+  actorUser?: SessionUser
+): Promise<StaffUserRecord> {
+  const parsed = createStaffUserSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new HttpError(422, 'VALIDATION_ERROR', formatZodIssue(parsed.error));
+  }
+  const input = parsed.data;
+  const locationId = input.role === 'SUPER_ADMIN' ? (input.locationId ?? null) : (input.locationId ?? null);
+
+  try {
+    return await withTransaction(async (client) => {
+      if (locationId) {
+        const locRes = await client.query(`SELECT id FROM public.locations WHERE id = $1`, [
+          locationId,
+        ]);
+        if (locRes.rows.length === 0) {
+          throw new HttpError(422, 'LOCATION_NOT_FOUND', 'Selected branch was not found.');
+        }
+      }
+
+      const dupRes = await client.query(
+        `SELECT id FROM public.staff_users WHERE lower(email) = lower($1)`,
+        [input.email]
+      );
+      if (dupRes.rows.length > 0) {
+        throw new HttpError(409, 'DUPLICATE_EMAIL', 'A staff account with this email already exists.');
+      }
+
+      const id = makeId('staff');
+      const passwordHash = hashPassword(input.password);
+      const insertRes = await client.query(
+        `INSERT INTO public.staff_users (id, email, name, role, location_id, password_hash, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, email, name, role, location_id, active, last_login_at, created_at`,
+        [id, input.email, input.name, input.role, locationId, passwordHash, input.active]
+      );
+
+      await appendAuditLog(client, {
+        actor: actorUser?.name ?? 'Staff portal',
+        role: actorUser?.role ?? 'SUPER_ADMIN',
+        locationId: locationId ?? 'ALL',
+        action: 'STAFF_CREATED',
+        entity: input.email,
+        details: `Created ${input.role} account for ${input.name}${locationId ? ` (${locationId})` : ''}.`,
+      });
+
+      return mapStaffUserRow(insertRes.rows[0]);
+    });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    const pgErr = asPgError(err);
+    if (pgErr?.code === '23505') {
+      throw new HttpError(409, 'DUPLICATE_EMAIL', 'A staff account with this email already exists.');
+    }
+    if (pgErr?.code === '23503') {
+      throw new HttpError(422, 'LOCATION_NOT_FOUND', 'Selected branch was not found.');
+    }
+    throw err;
   }
 }

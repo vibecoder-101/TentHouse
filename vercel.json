@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/((?!api/|assets/|images/|business\\.json$|favicon\\.svg$).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

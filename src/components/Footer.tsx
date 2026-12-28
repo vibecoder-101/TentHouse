@@ -9,7 +9,8 @@ interface FooterProps {
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
-  const { profile, locations, canManage } = useBusiness();
+  const { profile, locations, canManage, authRequired } = useBusiness();
+  const showStaffPortal = Boolean(canManage || authRequired);
   return (
     <footer data-reveal="page" className="bg-[#173E34] text-white mt-[clamp(64px,7vw,112px)] w-full">
       <div className="frame py-16 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1.2fr_1.2fr] gap-10">
@@ -80,8 +81,9 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           <p className="text-[15px] text-[#D5E0DA] leading-relaxed">
             {profile.deliveryNote}
           </p>
-          {canManage && <button
+          {showStaffPortal && <button
             onClick={() => onNavigate('admin')}
+            data-testid="footer-staff-portal-btn"
             className="inline-flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2 text-[15px] font-medium text-white transition-colors cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" />

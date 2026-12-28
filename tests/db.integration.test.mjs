@@ -4,17 +4,21 @@ import { randomUUID } from 'node:crypto';
 import { closePool, getPool, hasDatabase, withTransaction } from '../server/db.ts';
 import {
   HttpError,
+  authenticateStaffInDb,
+  changeStaffPasswordInDb,
   checkAvailabilityInDb,
   createBookingInDb,
   createCategoryInDb,
   createItemInDb,
+  createMaintenanceInDb,
+  createStaffUserInDb,
   getManageBusinessFromDb,
   listAuditLogsInDb,
+  listStaffUsersInDb,
   publishBusinessToDb,
   transferStockInDb,
   transitionBookingInDb,
   updateBranchStockInDb,
-  createMaintenanceInDb,
   updateMaintenanceInDb,
 } from '../server/repository.ts';
 
@@ -33,6 +37,7 @@ const EXPECTED_TABLES = [
   'booking_status_history',
   'maintenance_tasks',
   'audit_logs',
+  'staff_users',
 ];
 
 function newRunId() {
@@ -111,6 +116,12 @@ async function cleanupRun(tracker) {
       ]);
     }
 
+    if (tracker.staffUserIds.length > 0) {
+      await client.query(`DELETE FROM public.staff_users WHERE id = ANY($1::text[])`, [
+        tracker.staffUserIds,
+      ]);
+    }
+
     if (tracker.categoryIds.length > 0) {
       await client.query(`DELETE FROM public.rental_categories WHERE id = ANY($1::text[])`, [
         tracker.categoryIds,
@@ -161,6 +172,7 @@ function makeTracker(runId) {
     bookingIds: [],
     maintenanceIds: [],
     auditLogIds: [],
+    staffUserIds: [],
     restoreProfile: undefined,
     restoreRevision: undefined,
   };
@@ -171,7 +183,7 @@ after(async () => {
 });
 
 describe('postgres integration: security, RLS, and CHECK constraints', () => {
-  it('enables RLS on all 12 public tables and revokes anon/authenticated privileges', async () => {
+  it('enables RLS on all 13 public tables and revokes anon/authenticated privileges', async () => {
     const pool = getPool();
     const rlsRes = await pool.query(
       `SELECT tablename, rowsecurity
@@ -179,7 +191,7 @@ describe('postgres integration: security, RLS, and CHECK constraints', () => {
        WHERE schemaname = 'public' AND tablename = ANY($1::text[])`,
       [EXPECTED_TABLES]
     );
-    assert.equal(rlsRes.rows.length, 12, 'All 12 expected public tables must exist');
+    assert.equal(rlsRes.rows.length, 13, 'All 13 expected public tables must exist');
     for (const row of rlsRes.rows) {
       assert.equal(row.rowsecurity, true, `RLS must be enabled on public.${row.tablename}`);
     }
@@ -942,5 +954,119 @@ describe('postgres integration: concurrency, idempotency, lifecycle, maintenance
 
     const logs = await listAuditLogsInDb({ limit: 5 });
     assert.ok(logs.some((l) => l.id === saved.history[0].id));
+  });
+});
+
+describe('postgres integration: staff authentication & account management', () => {
+  it('creates staff users, enforces duplicate email/location rules, authenticates, rotates password, and never leaks password_hash', async (t) => {
+    const runId = newRunId();
+    const tracker = makeTracker(runId);
+    t.after(() => cleanupRun(tracker));
+
+    const email = `test-${runId}@mandap.example`;
+    const initialPassword = `InitPass#${runId}`;
+    const nextPassword = `NextPass#${runId}`;
+
+    const created = await createStaffUserInDb(
+      {
+        email,
+        name: `Test Manager ${runId}`,
+        role: 'LOCATION_MANAGER',
+        locationId: 'loc-vja',
+        password: initialPassword,
+      },
+      { id: 'staff-test-sa', email: 'sa@test.example', name: `SeededActor ${runId}`, role: 'SUPER_ADMIN', locationId: null }
+    );
+    tracker.staffUserIds.push(created.id);
+    assert.equal(created.email, email);
+    assert.equal(created.role, 'LOCATION_MANAGER');
+    assert.equal(created.locationId, 'loc-vja');
+    assert.equal('password_hash' in created, false);
+    assert.equal('passwordHash' in created, false);
+
+    // Duplicate email (case-insensitive) -> 409 DUPLICATE_EMAIL
+    await assert.rejects(
+      () =>
+        createStaffUserInDb({
+          email: email.toUpperCase(),
+          name: `Dup Manager ${runId}`,
+          role: 'LOCATION_MANAGER',
+          locationId: 'loc-gnt',
+          password: initialPassword,
+        }),
+      (err) => err instanceof HttpError && err.status === 409 && err.code === 'DUPLICATE_EMAIL'
+    );
+
+    // Unknown branch -> 422 LOCATION_NOT_FOUND
+    await assert.rejects(
+      () =>
+        createStaffUserInDb({
+          email: `test-badloc-${runId}@mandap.example`,
+          name: `Bad Loc ${runId}`,
+          role: 'LOCATION_MANAGER',
+          locationId: 'loc-does-not-exist',
+          password: initialPassword,
+        }),
+      (err) => err instanceof HttpError && err.status === 422 && err.code === 'LOCATION_NOT_FOUND'
+    );
+
+    // List omits password_hash on every row
+    const listed = await listStaffUsersInDb();
+    assert.ok(listed.some((u) => u.id === created.id));
+    for (const u of listed) {
+      assert.equal('password_hash' in u, false);
+      assert.equal('passwordHash' in u, false);
+    }
+
+    // Valid login succeeds and omits password_hash
+    const session = await authenticateStaffInDb({ email: email.toUpperCase(), password: initialPassword });
+    assert.equal(session.id, created.id);
+    assert.equal(session.role, 'LOCATION_MANAGER');
+    assert.equal('password_hash' in session, false);
+    assert.equal('passwordHash' in session, false);
+
+    // Wrong password -> generic 401 INVALID_CREDENTIALS
+    await assert.rejects(
+      () => authenticateStaffInDb({ email, password: 'WrongPassword123' }),
+      (err) => err instanceof HttpError && err.status === 401 && err.code === 'INVALID_CREDENTIALS'
+    );
+
+    // Change password: wrong current fails, valid rotates
+    await assert.rejects(
+      () =>
+        changeStaffPasswordInDb(created.id, {
+          currentPassword: 'WrongCurrentPassword',
+          newPassword: nextPassword,
+        }),
+      (err) => err instanceof HttpError && err.status === 401 && err.code === 'INVALID_CREDENTIALS'
+    );
+    const changed = await changeStaffPasswordInDb(created.id, {
+      currentPassword: initialPassword,
+      newPassword: nextPassword,
+    });
+    assert.equal(changed.ok, true);
+
+    await assert.rejects(
+      () => authenticateStaffInDb({ email, password: initialPassword }),
+      (err) => err instanceof HttpError && err.status === 401 && err.code === 'INVALID_CREDENTIALS'
+    );
+    const reauthed = await authenticateStaffInDb({ email, password: nextPassword });
+    assert.equal(reauthed.id, created.id);
+
+    // Inactive account rejected with generic 401 INVALID_CREDENTIALS
+    const inactiveEmail = `test-inactive-${runId}@mandap.example`;
+    const inactive = await createStaffUserInDb({
+      email: inactiveEmail,
+      name: `Inactive ${runId}`,
+      role: 'OPERATIONS_STAFF',
+      locationId: 'loc-hyd',
+      password: initialPassword,
+      active: false,
+    });
+    tracker.staffUserIds.push(inactive.id);
+    await assert.rejects(
+      () => authenticateStaffInDb({ email: inactiveEmail, password: initialPassword }),
+      (err) => err instanceof HttpError && err.status === 401 && err.code === 'INVALID_CREDENTIALS'
+    );
   });
 });

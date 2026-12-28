@@ -27,7 +27,32 @@ import {
   Booking,
   LocationInventoryRecord,
   MaintenanceTask,
+  StaffUser,
 } from './types';
+
+const CUSTOMER_BOOKINGS_KEY = 'mandap_customer_bookings_v1';
+
+function readSavedBookingNumbers(): string[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOMER_BOOKINGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomerBookingNumber(bookingNumber: string): void {
+  try {
+    const clean = bookingNumber.trim();
+    if (!clean) return;
+    const prev = readSavedBookingNumbers().filter((n) => n.toUpperCase() !== clean.toUpperCase());
+    window.localStorage.setItem(CUSTOMER_BOOKINGS_KEY, JSON.stringify([clean, ...prev].slice(0, 20)));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
 import {
   INITIAL_AUDIT_LOGS,
   INITIAL_BOOKINGS,
@@ -42,10 +67,14 @@ import { MyBookingsView } from './components/MyBookingsView';
 import { AboutView, HowItWorksView, LocationsView } from './components/InfoViews';
 import { AdminPortalView } from './components/AdminPortalView';
 
+function isAdminUrl(): boolean {
+  return window.location.pathname === '/admin' || window.location.hash === '#admin';
+}
+
 export function App() {
   const [data, setData] = useState<Business>();
   const [error, setError] = useState('');
-  const [intro, setIntro] = useState(introPending);
+  const [intro, setIntro] = useState(() => !isAdminUrl() && introPending());
   useEffect(() => {
     let live = true;
     loadBusiness().then(result => { if (live) setData(result); })
@@ -64,8 +93,10 @@ export function App() {
 function Store({ data, onChange }: { data: Business; onChange: (data: Business) => void }) {
   const { categories, items, inventory, locations, profile, storage } = data;
   const isPostgres = storage === 'postgres';
+  const authRequired = Boolean(data.authRequired ?? isPostgres);
   useEffect(() => { document.title = profile.name + ' \u2014 ' + profile.tagline; }, [profile]);
-  const [view, setView] = useState<AppView>('home');
+  const [view, setView] = useState<AppView>(() => (isAdminUrl() ? 'admin' : 'home'));
+  const [currentUser, setCurrentUser] = useState<StaffUser | null>(data.user ?? null);
   const [search, setSearch] = useState<AvailabilitySearchState>(() => ({
     locationId: locations[0].id,
     rentalMode: 'FULL_DAY',
@@ -82,11 +113,46 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(() =>
     isPostgres ? [] : INITIAL_AUDIT_LOGS
   );
-  const [opsLoading, setOpsLoading] = useState<boolean>(isPostgres);
+  const [opsLoading, setOpsLoading] = useState<boolean>(false);
   const [opsError, setOpsError] = useState<string | null>(null);
+
+  const canLoadStaffOps = isPostgres && (!authRequired || Boolean(currentUser));
+
+  const loadCustomerBookings = useCallback(async () => {
+    if (!isPostgres) return;
+    const nums = readSavedBookingNumbers();
+    if (nums.length === 0) {
+      setBookings([]);
+      return;
+    }
+    setOpsLoading(true);
+    setOpsError(null);
+    try {
+      const results = await Promise.all(nums.map((num) => listBookingsApi({ bookingNumber: num })));
+      const seen = new Set<string>();
+      const merged: Booking[] = [];
+      for (const list of results) {
+        for (const bk of list) {
+          if (!seen.has(bk.id)) {
+            seen.add(bk.id);
+            merged.push(bk);
+          }
+        }
+      }
+      setBookings(merged);
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : 'Unable to load your bookings.');
+    } finally {
+      setOpsLoading(false);
+    }
+  }, [isPostgres]);
 
   const refreshOps = useCallback(async () => {
     if (!isPostgres) return;
+    if (authRequired && !currentUser) {
+      await loadCustomerBookings();
+      return;
+    }
     setOpsLoading(true);
     setOpsError(null);
     try {
@@ -103,21 +169,74 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
     } finally {
       setOpsLoading(false);
     }
-  }, [isPostgres]);
+  }, [isPostgres, authRequired, currentUser, loadCustomerBookings]);
 
+  // Only load staff lists when authenticated (zero spurious 401 calls on public pages!)
   useEffect(() => {
-    if (isPostgres) {
+    if (canLoadStaffOps) {
       void refreshOps();
     }
-  }, [isPostgres, refreshOps]);
+  }, [canLoadStaffOps, refreshOps]);
+
+  // Load customer's own booking references only when opening My Bookings
+  useEffect(() => {
+    if (isPostgres && authRequired && !currentUser && view === 'my-bookings') {
+      void loadCustomerBookings();
+    }
+  }, [isPostgres, authRequired, currentUser, view, loadCustomerBookings]);
+
+  const handleAuthChange = useCallback((user: StaffUser | null) => {
+    setCurrentUser(user);
+    if (!user && isPostgres && authRequired) {
+      setMaintenance([]);
+      setAuditLogs([]);
+      setBookings([]);
+    }
+  }, [isPostgres, authRequired]);
+
+  const handleLookupCustomerBooking = useCallback(async (bookingNumber: string, phone?: string): Promise<boolean> => {
+    const found = await listBookingsApi({ bookingNumber, phone });
+    if (found.length === 0) return false;
+    for (const bk of found) saveCustomerBookingNumber(bk.bookingNumber);
+    setBookings((prev) => {
+      const next = [...prev];
+      for (const bk of found) {
+        const idx = next.findIndex((x) => x.id === bk.id);
+        if (idx >= 0) next[idx] = bk;
+        else next.unshift(bk);
+      }
+      return next;
+    });
+    return true;
+  }, []);
 
   useScrollReveals(view);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      setView((prev) => {
+        if (isAdminUrl()) return 'admin';
+        return prev === 'admin' ? 'home' : prev;
+      });
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener('hashchange', syncFromUrl);
+    };
+  }, []);
 
   const navigate = (next: AppView, category: string | null = null) => {
     const update = () => {
       setPreselectedCategory(category);
       setView(next);
     };
+    if (next === 'admin' && !isAdminUrl()) {
+      window.history.pushState(null, '', '/admin');
+    } else if (next !== 'admin' && isAdminUrl()) {
+      window.history.pushState(null, '', '/');
+    }
     if (next === 'admin' || view === 'admin' || next === view) {
       update();
       window.scrollTo({ top: 0, behavior: next === view ? 'auto' : 'instant' });
@@ -154,11 +273,14 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
 
   const handleCreateBookingRequest = async (payload: CreateBookingPayload): Promise<Booking> => {
     const created = await createBookingApi(payload);
+    saveCustomerBookingNumber(created.bookingNumber);
     setBookings((prev) => {
       if (prev.some((b) => b.id === created.id)) return prev;
       return [created, ...prev];
     });
-    void refreshOps();
+    if (canLoadStaffOps) {
+      void refreshOps();
+    }
     return created;
   };
 
@@ -221,7 +343,9 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
         note: reason,
       });
       setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-      void listAuditLogsApi().then(setAuditLogs).catch(() => {});
+      if (canLoadStaffOps) {
+        void listAuditLogsApi().then(setAuditLogs).catch(() => {});
+      }
       return;
     }
     applyLocalTransition(bookingId, fallbackStatus, label, actor, auditAction, reason);
@@ -406,6 +530,9 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
         bookings={bookings}
         maintenance={maintenance}
         auditLogs={auditLogs}
+        authRequired={authRequired}
+        currentUser={currentUser}
+        onAuthChange={handleAuthChange}
         onApprove={(id) =>
           runTransition(
             id,
@@ -447,11 +574,14 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
         onExitAdmin={(fresh) => {
           if (fresh) {
             onChange(fresh);
+            if ('user' in fresh) {
+              setCurrentUser(fresh.user ?? null);
+            }
             if (!fresh.locations.some((l) => l.id === search.locationId)) {
               setSearch((prev) => ({ ...prev, locationId: fresh.locations[0].id }));
             }
           }
-          if (isPostgres) void refreshOps();
+          if (canLoadStaffOps) void refreshOps();
           navigate('home');
         }}
       />
@@ -506,6 +636,8 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
             items={items}
             loading={opsLoading}
             error={opsError}
+            requiresLookup={isPostgres && authRequired && !currentUser}
+            onLookupBooking={isPostgres && authRequired && !currentUser ? handleLookupCustomerBooking : undefined}
             onRefresh={isPostgres ? refreshOps : undefined}
             onAcceptOffer={(id) =>
               runTransition(

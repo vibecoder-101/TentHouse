@@ -11,18 +11,26 @@ import {
   ClipboardList,
   Clock,
   Database,
+  Eye,
+  EyeOff,
   FileText,
   FolderPlus,
+  KeyRound,
   LayoutDashboard,
+  Lock,
+  LogOut,
   MapPin,
   PackagePlus,
   PanelsTopLeft,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   ToggleLeft,
   ToggleRight,
+  UserPlus,
+  Users,
   Wrench,
   X,
   XCircle,
@@ -34,15 +42,24 @@ import {
   BookingStatus,
   LocationInventoryRecord,
   MaintenanceTask,
+  StaffRole,
+  StaffUser,
 } from '../types';
 import {
+  ApiError,
   businessDate,
   Business,
   BusinessContext,
+  changeStaffPassword,
   CreateMaintenancePayload,
+  createStaffUser,
+  CreateStaffUserPayload,
   InventoryAdjustPayload,
   InventoryTransferPayload,
+  listStaffUsers,
   loadBusiness,
+  loginStaff,
+  logoutStaff,
 } from '../business';
 import { WebsiteEditor, RecordEditor, EditorTarget } from './BusinessEditors';
 import { computeItemAvailability, formatCurrency, UNIT_LABELS } from '../utils/availability';
@@ -50,10 +67,25 @@ import { Logo } from './Logo';
 import { StatusBadge } from './StatusBadge';
 import { ItemMedia } from './ItemMedia';
 
+const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  SUPER_ADMIN: 'Super Admin',
+  LOCATION_MANAGER: 'Branch Manager',
+  OPERATIONS_STAFF: 'Operations Staff',
+  MAINTENANCE_STAFF: 'Maintenance Staff',
+};
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (parts.length >= 2 ? parts[0][0] + parts[1][0] : (parts[0] || 'SA').slice(0, 2)).toUpperCase();
+}
+
 interface AdminPortalViewProps {
   bookings: Booking[];
   maintenance: MaintenanceTask[];
   auditLogs: AuditLogEntry[];
+  authRequired?: boolean;
+  currentUser?: StaffUser | null;
+  onAuthChange?: (user: StaffUser | null) => void;
   onApprove: (bookingId: string) => Promise<void> | void;
   onReject: (bookingId: string, reason: string) => Promise<void> | void;
   onCancel?: (bookingId: string, reason?: string) => Promise<void> | void;
@@ -96,30 +128,74 @@ function mergeInventoryRows(
 }
 
 export function AdminPortalView(props: AdminPortalViewProps) {
+  const { authRequired = false, currentUser = null, onAuthChange, onRefreshOps } = props;
   const [saved, setSaved] = useState<Business>();
   const [draft, setDraft] = useState<Business>();
   const [dirty, setDirty] = useState(false);
   const [published, setPublished] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [needsLogin, setNeedsLogin] = useState(authRequired && !currentUser);
 
   React.useEffect(() => {
+    if (authRequired && !currentUser) {
+      setNeedsLogin(true);
+      setSaved(undefined);
+      setDraft(undefined);
+      setDirty(false);
+      setError('');
+      return;
+    }
     let live = true;
+    setNeedsLogin(false);
+    setError('');
     loadBusiness(true)
       .then((data) => {
         if (live) {
           setDraft(data);
           setSaved(data);
           setDirty(false);
+          if (data.user && !currentUser) onAuthChange?.(data.user);
         }
       })
       .catch((err) => {
-        if (live) setError(err.message);
+        if (!live) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setNeedsLogin(true);
+          onAuthChange?.(null);
+          return;
+        }
+        setError(err instanceof Error ? err.message : 'Could not open staff portal.');
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [authRequired, currentUser, onAuthChange]);
+
+  const handleLoginSuccess = async (user: StaffUser) => {
+    setError('');
+    setNeedsLogin(false);
+    onAuthChange?.(user);
+  };
+
+  const handleLogout = async () => {
+    if (dirty && !confirm('Sign out and discard unpublished changes?')) return;
+    setBusy(true);
+    try {
+      await logoutStaff();
+    } catch {
+      // Clear client state even if cookie already expired
+    } finally {
+      setSaved(undefined);
+      setDraft(undefined);
+      setDirty(false);
+      setPublished(false);
+      setError('');
+      setBusy(false);
+      setNeedsLogin(true);
+      onAuthChange?.(null);
+    }
+  };
 
   React.useEffect(() => {
     if (!dirty) return;
@@ -216,11 +292,20 @@ export function AdminPortalView(props: AdminPortalViewProps) {
     }
   }
 
+  if (needsLogin || (authRequired && !currentUser)) {
+    return (
+      <StaffLoginScreen
+        onSuccess={handleLoginSuccess}
+        onBack={() => props.onExitAdmin()}
+      />
+    );
+  }
+
   if (!draft || !saved) {
     return (
-      <div className="p-10 text-center">
-        {error || 'Opening staff portal...'}
-        <button className="block mx-auto underline mt-4" onClick={() => props.onExitAdmin()}>
+      <div className="min-h-screen bg-[#FBF9F4] flex flex-col items-center justify-center p-10 text-center text-[#173E34]">
+        <p className="text-[15px] font-medium">{error || 'Opening staff portal...'}</p>
+        <button className="mt-4 underline text-[14px] cursor-pointer" onClick={() => props.onExitAdmin()}>
           Back to site
         </button>
       </div>
@@ -244,6 +329,9 @@ export function AdminPortalView(props: AdminPortalViewProps) {
       <div ref={(node) => { if (node) node.inert = busy; }}>
         <Portal
           {...props}
+          authRequired={authRequired}
+          currentUser={currentUser}
+          onLogout={handleLogout}
           onExitAdmin={exit}
           data={draft}
           saved={saved}
@@ -306,6 +394,9 @@ function Portal({
   bookings,
   maintenance,
   auditLogs,
+  authRequired = false,
+  currentUser = null,
+  onLogout,
   onApprove,
   onReject,
   onCancel,
@@ -323,6 +414,7 @@ function Portal({
   refreshFromServer,
   banner,
 }: Omit<AdminPortalViewProps, 'onExitAdmin'> & {
+  onLogout: () => Promise<void>;
   onExitAdmin: () => void;
   data: Business;
   saved: Business;
@@ -334,6 +426,8 @@ function Portal({
 }) {
   const { categories, items, inventory, locations: LOCATIONS } = data;
   const isPostgres = saved.storage === 'postgres';
+  const isSuperAdmin = !authRequired || currentUser?.role === 'SUPER_ADMIN';
+  const assignedLocationId = !isSuperAdmin ? currentUser?.locationId || null : null;
 
   const [target, setTarget] = useState<EditorTarget>();
   const [calendarStart, setCalendarStart] = useState(() => businessDate());
@@ -354,8 +448,17 @@ function Portal({
     [calendarStart]
   );
 
-  const [tab, setTab] = useState<AdminTab>('catalog');
-  const [locationFilter, setLocationFilter] = useState<string>('ALL');
+  const [tab, setTab] = useState<AdminTab>(isSuperAdmin ? 'catalog' : 'dashboard');
+  const [locationFilter, setLocationFilterState] = useState<string>(assignedLocationId || 'ALL');
+  const setLocationFilter = (next: string) => {
+    setLocationFilterState(assignedLocationId || next);
+  };
+  React.useEffect(() => {
+    if (assignedLocationId && locationFilter !== assignedLocationId) {
+      setLocationFilterState(assignedLocationId);
+    }
+  }, [assignedLocationId, locationFilter]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<string>('ALL');
   const [catalogSearch, setCatalogSearch] = useState('');
@@ -370,6 +473,32 @@ function Portal({
   const [actionError, setActionError] = useState<string>('');
   const [actionNotice, setActionNotice] = useState<string>('');
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
+
+  // Staff accounts state (Super Admin only)
+  const [staffList, setStaffList] = useState<StaffUser[]>([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffError, setStaffError] = useState('');
+  const [addStaffOpen, setAddStaffOpen] = useState(false);
+  const [changePwdOpen, setChangePwdOpen] = useState(false);
+
+  const loadStaff = React.useCallback(async () => {
+    if (!isSuperAdmin || !isPostgres) return;
+    setStaffLoading(true);
+    setStaffError('');
+    try {
+      setStaffList(await listStaffUsers());
+    } catch (err) {
+      setStaffError(err instanceof Error ? err.message : 'Unable to load staff accounts.');
+    } finally {
+      setStaffLoading(false);
+    }
+  }, [isSuperAdmin, isPostgres]);
+
+  React.useEffect(() => {
+    if (tab === 'staff') {
+      void loadStaff();
+    }
+  }, [tab, loadStaff]);
 
   // Modals
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
@@ -524,14 +653,15 @@ function Portal({
   }, [combinedAuditLogs, locationFilter, auditActionFilter, auditSearch]);
 
   const navItems: Array<{ id: AdminTab; label: string; icon: React.ElementType; badge?: number }> = [
-    { id: 'website', label: 'Website', icon: PanelsTopLeft },
+    ...(isSuperAdmin ? [{ id: 'website' as AdminTab, label: 'Website', icon: PanelsTopLeft }] : []),
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog & Items', icon: PackagePlus, badge: items.filter((i) => i.active).length },
     { id: 'bookings', label: 'Bookings', icon: ClipboardList, badge: pendingApprovals.length },
     { id: 'calendar', label: 'Availability Calendar', icon: CalendarDays },
     { id: 'inventory', label: 'Branch Stock', icon: Boxes },
     { id: 'maintenance', label: 'Maintenance', icon: Wrench, badge: openMaintCount },
-    { id: 'locations', label: 'Locations', icon: MapPin },
+    ...(isSuperAdmin ? [{ id: 'locations' as AdminTab, label: 'Locations', icon: MapPin }] : []),
+    ...(isSuperAdmin && isPostgres ? [{ id: 'staff' as AdminTab, label: 'Staff Accounts', icon: Users }] : []),
     { id: 'audit', label: 'Audit Log', icon: FileText },
   ];
 
@@ -639,13 +769,50 @@ function Portal({
           </nav>
         </div>
 
-        <button
-          onClick={onExitAdmin}
-          className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer border border-white/10"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Customer Site
-        </button>
+        <div className="space-y-2 pt-3 border-t border-white/10">
+          {currentUser && (
+            <div className="px-2 pb-1 text-[12px] text-slate-300 space-y-0.5">
+              <div className="font-semibold text-white truncate" data-testid="staff-user-name">
+                {currentUser.name}
+              </div>
+              <div className="text-[11px] text-amber-200/90" data-testid="staff-user-role">
+                {STAFF_ROLE_LABELS[currentUser.role]}
+                {currentUser.locationId
+                  ? ` · ${LOCATIONS.find((l) => l.id === currentUser.locationId)?.name || currentUser.locationId}`
+                  : ' · All branches'}
+              </div>
+            </div>
+          )}
+          {authRequired && currentUser && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                data-testid="open-change-password-btn"
+                onClick={() => setChangePwdOpen(true)}
+                className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[12px] font-medium text-slate-200 hover:bg-white/10 hover:text-white border border-white/10 cursor-pointer"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Password
+              </button>
+              <button
+                type="button"
+                data-testid="staff-logout-btn"
+                onClick={() => void onLogout()}
+                className="flex items-center justify-center gap-1 px-2 py-2 rounded-lg text-[12px] font-medium text-rose-200 hover:bg-rose-500/20 hover:text-white border border-white/10 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign out
+              </button>
+            </div>
+          )}
+          <button
+            onClick={onExitAdmin}
+            className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:bg-white/10 hover:text-white transition-colors cursor-pointer border border-white/10"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Customer Site
+          </button>
+        </div>
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
@@ -677,26 +844,49 @@ function Portal({
             </span>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <select
-              aria-label="Filter by branch"
-              data-testid="admin-location-select"
-              value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]"
-            >
-              <option value="ALL">All locations ({LOCATIONS.length})</option>
-              {LOCATIONS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name} ({l.code})
-                </option>
-              ))}
-            </select>
+            {assignedLocationId ? (
+              <span className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]">
+                <MapPin className="w-3.5 h-3.5" />
+                {LOCATIONS.find((l) => l.id === assignedLocationId)?.name || assignedLocationId}
+              </span>
+            ) : (
+              <select
+                aria-label="Filter by branch"
+                data-testid="admin-location-select"
+                value={locationFilter}
+                onChange={(e) => setLocationFilter(e.target.value)}
+                className="h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]"
+              >
+                <option value="ALL">All locations ({LOCATIONS.length})</option>
+                {LOCATIONS.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.code})
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="hidden sm:flex items-center gap-2 text-[13px] text-[#5B6A62] pl-2 border-l border-[#DDE3DC]">
               <span className="w-7 h-7 rounded-full bg-[#173E34] text-white font-semibold text-[12px] flex items-center justify-center">
-                SA
+                {getInitials(currentUser?.name || 'Super Admin')}
               </span>
-              <span className="font-medium text-[#173E34]">Super Admin</span>
+              <div className="leading-tight">
+                <div className="font-semibold text-[#173E34]">{currentUser?.name || 'Super Admin'}</div>
+                <div className="text-[11px] text-[#5B6A62]">
+                  {currentUser ? STAFF_ROLE_LABELS[currentUser.role] : 'Local Admin'}
+                </div>
+              </div>
             </div>
+            {authRequired && currentUser && (
+              <button
+                type="button"
+                aria-label="Sign out"
+                onClick={() => void onLogout()}
+                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3DC] text-[12px] font-semibold text-[#173E34]"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Out
+              </button>
+            )}
           </div>
         </header>
 
@@ -758,24 +948,26 @@ function Portal({
           )}
 
           {/* BRANCH SELECTOR BAR */}
-          {showBranchBar && (
+          {showBranchBar && tab !== 'staff' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Branch filter">
-                  <button
-                    role="tab"
-                    aria-selected={locationFilter === 'ALL'}
-                    data-testid="branch-tab-ALL"
-                    onClick={() => setLocationFilter('ALL')}
-                    className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${
-                      locationFilter === 'ALL'
-                        ? 'bg-[#173E34] text-white border-[#173E34]'
-                        : 'bg-white text-[#45544C] border-[#DDE3DC] hover:border-[#173E34]/40'
-                    }`}
-                  >
-                    All Branches ({LOCATIONS.length})
-                  </button>
-                  {LOCATIONS.map((loc) => {
+                  {!assignedLocationId && (
+                    <button
+                      role="tab"
+                      aria-selected={locationFilter === 'ALL'}
+                      data-testid="branch-tab-ALL"
+                      onClick={() => setLocationFilter('ALL')}
+                      className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold border transition-colors ${
+                        locationFilter === 'ALL'
+                          ? 'bg-[#173E34] text-white border-[#173E34]'
+                          : 'bg-white text-[#45544C] border-[#DDE3DC] hover:border-[#173E34]/40'
+                      }`}
+                    >
+                      All Branches ({LOCATIONS.length})
+                    </button>
+                  )}
+                  {LOCATIONS.filter((l) => !assignedLocationId || l.id === assignedLocationId).map((loc) => {
                     const active = locationFilter === loc.id;
                     const stat = branchStats.find((b) => b.loc.id === loc.id);
                     return (
@@ -824,54 +1016,56 @@ function Portal({
               {/* BRANCH OVERVIEW CARDS */}
               {showBranchCards && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-                  <button
-                    type="button"
-                    data-testid="branch-card-ALL"
-                    onClick={() => setLocationFilter('ALL')}
-                    className={`text-left rounded-xl border p-4 transition-all ${
-                      locationFilter === 'ALL'
-                        ? 'bg-[#173E34] text-white border-[#173E34] shadow-sm'
-                        : 'bg-white text-[#173E34] border-[#DDE3DC] hover:border-[#173E34]/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`text-[11px] font-semibold uppercase tracking-wider ${locationFilter === 'ALL' ? 'text-amber-300' : 'text-[#5B6A62]'}`}>
-                        Network Total
-                      </span>
-                      <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${locationFilter === 'ALL' ? 'bg-white/15 text-white' : 'bg-[#F3F6F1] text-[#173E34]'}`}>
-                        {LOCATIONS.length} branches
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[17px] font-semibold">All Branches</div>
-                    <div className={`mt-3 grid grid-cols-2 gap-2 text-[12px] tabular-nums ${locationFilter === 'ALL' ? 'text-slate-200' : 'text-[#5B6A62]'}`}>
-                      <div>
-                        <span className="block opacity-80">On Hand</span>
-                        <strong className={`text-[15px] ${locationFilter === 'ALL' ? 'text-white' : 'text-[#173E34]'}`}>
-                          {totalStats.onHand.toLocaleString('en-IN')}
-                        </strong>
+                  {!assignedLocationId && (
+                    <button
+                      type="button"
+                      data-testid="branch-card-ALL"
+                      onClick={() => setLocationFilter('ALL')}
+                      className={`text-left rounded-xl border p-4 transition-all ${
+                        locationFilter === 'ALL'
+                          ? 'bg-[#173E34] text-white border-[#173E34] shadow-sm'
+                          : 'bg-white text-[#173E34] border-[#DDE3DC] hover:border-[#173E34]/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-[11px] font-semibold uppercase tracking-wider ${locationFilter === 'ALL' ? 'text-amber-300' : 'text-[#5B6A62]'}`}>
+                          Network Total
+                        </span>
+                        <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-full tabular-nums ${locationFilter === 'ALL' ? 'bg-white/15 text-white' : 'bg-[#F3F6F1] text-[#173E34]'}`}>
+                          {LOCATIONS.length} branches
+                        </span>
                       </div>
-                      <div>
-                        <span className="block opacity-80">Available</span>
-                        <strong className={`text-[15px] ${locationFilter === 'ALL' ? 'text-emerald-300' : 'text-emerald-700'}`}>
-                          {totalStats.available.toLocaleString('en-IN')}
-                        </strong>
+                      <div className="mt-1 text-[17px] font-semibold">All Branches</div>
+                      <div className={`mt-3 grid grid-cols-2 gap-2 text-[12px] tabular-nums ${locationFilter === 'ALL' ? 'text-slate-200' : 'text-[#5B6A62]'}`}>
+                        <div>
+                          <span className="block opacity-80">On Hand</span>
+                          <strong className={`text-[15px] ${locationFilter === 'ALL' ? 'text-white' : 'text-[#173E34]'}`}>
+                            {totalStats.onHand.toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="block opacity-80">Available</span>
+                          <strong className={`text-[15px] ${locationFilter === 'ALL' ? 'text-emerald-300' : 'text-emerald-700'}`}>
+                            {totalStats.available.toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="block opacity-80">Maint. / Blk</span>
+                          <strong className={locationFilter === 'ALL' ? 'text-white' : 'text-[#173E34]'}>
+                            {totalStats.maint.toLocaleString('en-IN')} / {totalStats.blocked.toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="block opacity-80">Pending Req.</span>
+                          <strong className={totalStats.pending > 0 ? (locationFilter === 'ALL' ? 'text-amber-300' : 'text-amber-700') : ''}>
+                            {totalStats.pending}
+                          </strong>
+                        </div>
                       </div>
-                      <div>
-                        <span className="block opacity-80">Maint. / Blk</span>
-                        <strong className={locationFilter === 'ALL' ? 'text-white' : 'text-[#173E34]'}>
-                          {totalStats.maint.toLocaleString('en-IN')} / {totalStats.blocked.toLocaleString('en-IN')}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="block opacity-80">Pending Req.</span>
-                        <strong className={totalStats.pending > 0 ? (locationFilter === 'ALL' ? 'text-amber-300' : 'text-amber-700') : ''}>
-                          {totalStats.pending}
-                        </strong>
-                      </div>
-                    </div>
-                  </button>
+                    </button>
+                  )}
 
-                  {branchStats.map((stat) => {
+                  {branchStats.filter((stat) => !assignedLocationId || stat.loc.id === assignedLocationId).map((stat) => {
                     const active = locationFilter === stat.loc.id;
                     return (
                       <button
@@ -943,24 +1137,31 @@ function Portal({
                     {LOCATIONS.map((l) => l.name).join(', ')}. Publish changes to update {isPostgres ? 'Supabase' : 'the website'}.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2.5 shrink-0">
-                  <button
-                    data-testid="add-category-btn"
-                    onClick={() => setTarget({ kind: 'categories' })}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#173E34] text-[#173E34] hover:bg-[#173E34]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
-                  >
-                    <FolderPlus className="w-4 h-4" />
-                    Add Category
-                  </button>
-                  <button
-                    data-testid="add-item-btn"
-                    onClick={() => setTarget({ kind: 'items' })}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
-                  >
-                    <PackagePlus className="w-4 h-4" />
-                    Add Rental Item
-                  </button>
-                </div>
+                {isSuperAdmin ? (
+                  <div className="flex flex-wrap gap-2.5 shrink-0">
+                    <button
+                      data-testid="add-category-btn"
+                      onClick={() => setTarget({ kind: 'categories' })}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#173E34] text-[#173E34] hover:bg-[#173E34]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
+                    >
+                      <FolderPlus className="w-4 h-4" />
+                      Add Category
+                    </button>
+                    <button
+                      data-testid="add-item-btn"
+                      onClick={() => setTarget({ kind: 'items' })}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
+                    >
+                      <PackagePlus className="w-4 h-4" />
+                      Add Rental Item
+                    </button>
+                  </div>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 border border-slate-200 text-[12px] font-semibold text-slate-700 shrink-0">
+                    <Lock className="w-3.5 h-3.5" />
+                    Read-only for branch staff
+                  </span>
+                )}
               </div>
 
               {/* Categories Bar */}
@@ -995,31 +1196,35 @@ function Portal({
                           </div>
                         </div>
                       </div>
-                      <button
-                        className="edit-link ml-auto"
-                        aria-label={'Edit ' + cat.name}
-                        onClick={() => setTarget({ kind: 'categories', id: cat.id })}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() =>
-                          change({
-                            ...data,
-                            categories: categories.map((c) =>
-                              c.id === cat.id ? { ...c, active: !c.active } : c
-                            ),
-                          })
-                        }
-                        className="text-[#173E34] cursor-pointer shrink-0"
-                        title={cat.active ? 'Hide from storefront' : 'Show on storefront'}
-                      >
-                        {cat.active ? (
-                          <ToggleRight className="w-7 h-7 text-[#1F7A52]" />
-                        ) : (
-                          <ToggleLeft className="w-7 h-7 text-slate-400" />
-                        )}
-                      </button>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            className="edit-link ml-auto"
+                            aria-label={'Edit ' + cat.name}
+                            onClick={() => setTarget({ kind: 'categories', id: cat.id })}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() =>
+                              change({
+                                ...data,
+                                categories: categories.map((c) =>
+                                  c.id === cat.id ? { ...c, active: !c.active } : c
+                                ),
+                              })
+                            }
+                            className="text-[#173E34] cursor-pointer shrink-0"
+                            title={cat.active ? 'Hide from storefront' : 'Show on storefront'}
+                          >
+                            {cat.active ? (
+                              <ToggleRight className="w-7 h-7 text-[#1F7A52]" />
+                            ) : (
+                              <ToggleLeft className="w-7 h-7 text-slate-400" />
+                            )}
+                          </button>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1127,30 +1332,44 @@ function Portal({
                               {formatCurrency(item.hourlyRate)}
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
-                              <button
-                                className="edit-link mr-3"
-                                aria-label={'Edit ' + item.name}
-                                onClick={() => setTarget({ kind: 'items', id: item.id })}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                onClick={() =>
-                                  change({
-                                    ...data,
-                                    items: items.map((i) =>
-                                      i.id === item.id ? { ...i, active: !i.active } : i
-                                    ),
-                                  })
-                                }
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold cursor-pointer ${
-                                  item.active
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                }`}
-                              >
-                                {item.active ? 'Active' : 'Hidden'}
-                              </button>
+                              {isSuperAdmin ? (
+                                <>
+                                  <button
+                                    className="edit-link mr-3"
+                                    aria-label={'Edit ' + item.name}
+                                    onClick={() => setTarget({ kind: 'items', id: item.id })}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    onClick={() =>
+                                      change({
+                                        ...data,
+                                        items: items.map((i) =>
+                                          i.id === item.id ? { ...i, active: !i.active } : i
+                                        ),
+                                      })
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold cursor-pointer ${
+                                      item.active
+                                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                    }`}
+                                  >
+                                    {item.active ? 'Active' : 'Hidden'}
+                                  </button>
+                                </>
+                              ) : (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold ${
+                                    item.active
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                  }`}
+                                >
+                                  {item.active ? 'Active' : 'Hidden'}
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1982,6 +2201,119 @@ function Portal({
             </div>
           )}
 
+          {/* STAFF ACCOUNTS (Super Admin only) */}
+          {tab === 'staff' && isSuperAdmin && isPostgres && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-[17px] font-semibold text-[#173E34]">Staff Accounts</h2>
+                  <p className="text-[13px] text-[#5B6A62] mt-0.5">
+                    Assign dedicated Branch Manager logins for Vijayawada, Guntur, and Hyderabad.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void loadStaff()}
+                    disabled={staffLoading}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDE3DC] px-3 py-2 text-[13px] font-semibold text-[#173E34] hover:bg-[#F7F9F5]"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${staffLoading ? 'animate-spin' : ''}`} />
+                    Refresh
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="open-add-staff-btn"
+                    onClick={() => setAddStaffOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Add Branch Manager
+                  </button>
+                </div>
+              </div>
+
+              {staffError && (
+                <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-[13px] text-rose-800 font-medium">
+                  {staffError}
+                </div>
+              )}
+
+              <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13px]" data-testid="staff-accounts-table">
+                    <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
+                      <tr>
+                        <th className="text-left px-5 py-3 font-semibold">Staff Member</th>
+                        <th className="text-left px-4 py-3 font-semibold">Role</th>
+                        <th className="text-left px-4 py-3 font-semibold">Assigned Branch</th>
+                        <th className="text-left px-4 py-3 font-semibold">Status</th>
+                        <th className="text-right px-5 py-3 font-semibold">Last Sign-in</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF1EB]">
+                      {staffLoading && staffList.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-8 text-center text-[#5B6A62]">
+                            Loading staff accounts...
+                          </td>
+                        </tr>
+                      ) : staffList.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-8 text-center text-[#5B6A62]">
+                            No staff accounts found.
+                          </td>
+                        </tr>
+                      ) : (
+                        staffList.map((member) => {
+                          const loc = member.locationId
+                            ? LOCATIONS.find((l) => l.id === member.locationId)
+                            : null;
+                          return (
+                            <tr key={member.id} data-testid={`staff-row-${member.email}`} className="hover:bg-[#F7F9F5]">
+                              <td className="px-5 py-3">
+                                <div className="font-semibold text-[#173E34]">{member.name}</div>
+                                <div className="text-[12px] text-[#5B6A62]">{member.email}</div>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                    member.role === 'SUPER_ADMIN'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-blue-50 text-blue-800 border-blue-200'
+                                  }`}
+                                >
+                                  {STAFF_ROLE_LABELS[member.role] || member.role}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-[#173E34]">
+                                {loc ? `${loc.name} (${loc.code})` : 'All Branches'}
+                              </td>
+                              <td className="px-4 py-3">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                                    member.active === false
+                                      ? 'bg-slate-100 text-slate-600'
+                                      : 'bg-emerald-50 text-emerald-700'
+                                  }`}
+                                >
+                                  {member.active === false ? 'Inactive' : 'Active'}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3 text-right text-[#5B6A62] tabular-nums">
+                                {member.lastLoginAt || 'Never'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* AUDIT */}
           {tab === 'audit' && (
             <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
@@ -2110,7 +2442,8 @@ function Portal({
       {/* Transfer Stock Modal */}
       {transferModal && (
         <TransferStockModal
-          initialFromLocationId={transferModal.fromLocationId}
+          initialFromLocationId={assignedLocationId || transferModal.fromLocationId}
+          lockedFromLocationId={assignedLocationId || undefined}
           initialItemId={transferModal.itemId}
           data={data}
           dirty={dirty}
@@ -2158,6 +2491,31 @@ function Portal({
             const locName = LOCATIONS.find((l) => l.id === payload.locationId)?.name;
             flashNotice(`Logged maintenance for ${payload.quantity} ${itemName} at ${locName}.`);
             setMaintModalOpen(false);
+          }}
+        />
+      )}
+
+      {/* Change Password Modal */}
+      {changePwdOpen && (
+        <ChangePasswordModal
+          close={() => setChangePwdOpen(false)}
+          onSuccess={() => {
+            setChangePwdOpen(false);
+            flashNotice('Password updated successfully.');
+          }}
+        />
+      )}
+
+      {/* Add Staff Account Modal */}
+      {addStaffOpen && isSuperAdmin && isPostgres && (
+        <AddStaffModal
+          locations={LOCATIONS}
+          close={() => setAddStaffOpen(false)}
+          onCreated={async (user) => {
+            setAddStaffOpen(false);
+            setStaffList((prev) => [user, ...prev]);
+            flashNotice(`Created account for ${user.name} (${user.email}).`);
+            await onRefreshOps?.();
           }}
         />
       )}
@@ -2391,6 +2749,7 @@ function AdjustStockModal({
 
 function TransferStockModal({
   initialFromLocationId,
+  lockedFromLocationId,
   initialItemId,
   data,
   dirty,
@@ -2398,6 +2757,7 @@ function TransferStockModal({
   onSubmit,
 }: {
   initialFromLocationId?: string;
+  lockedFromLocationId?: string;
   initialItemId?: string;
   data: Business;
   dirty: boolean;
@@ -2405,7 +2765,7 @@ function TransferStockModal({
   onSubmit: (payload: InventoryTransferPayload) => Promise<void>;
 }) {
   const [fromLocationId, setFromLocationId] = useState(
-    initialFromLocationId || data.locations[0]?.id || ''
+    lockedFromLocationId || initialFromLocationId || data.locations[0]?.id || ''
   );
   const [toLocationId, setToLocationId] = useState(
     data.locations.find((l) => l.id !== (initialFromLocationId || data.locations[0]?.id))?.id || ''
@@ -2515,9 +2875,10 @@ function TransferStockModal({
             <span>From Branch</span>
             <select
               data-testid="transfer-from-select"
+              disabled={Boolean(lockedFromLocationId)}
               value={fromLocationId}
               onChange={(e) => setFromLocationId(e.target.value)}
-              className="w-full h-10 rounded-lg border border-[#DDE3DC] bg-[#F9FAF8] px-3 text-[13px] font-normal"
+              className="w-full h-10 rounded-lg border border-[#DDE3DC] bg-[#F9FAF8] px-3 text-[13px] font-normal disabled:opacity-70"
             >
               {data.locations.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -2809,6 +3170,436 @@ function LogMaintenanceModal({
             className="px-4 py-2 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold disabled:opacity-60"
           >
             {busy ? 'Logging...' : 'Log Maintenance'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function StaffLoginScreen({
+  onSuccess,
+  onBack,
+}: {
+  onSuccess: (user: StaffUser) => Promise<void> | void;
+  onBack: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Enter both your staff email and password.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const user = await loginStaff(trimmedEmail, password);
+      await onSuccess(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FBF9F4] flex flex-col items-center justify-center px-5 py-12 text-[#173E34]">
+      <div className="w-full max-w-md space-y-6">
+        <div className="flex flex-col items-center text-center gap-3">
+          <Logo />
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EFF3ED] border border-[#DDE3DC] text-[12px] font-semibold text-[#173E34]">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Staff Portal Sign-In
+          </div>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          data-testid="staff-login-form"
+          className="bg-white rounded-2xl border border-[#EAE5DC] shadow-sm p-7 sm:p-8 space-y-5"
+        >
+          <div>
+            <h1 className="text-[22px] font-semibold tracking-tight text-[#173E34]">
+              Sign in to Admin Console
+            </h1>
+            <p className="text-[14px] text-[#5B6A62] mt-1">
+              Manage branch inventory, bookings, maintenance, and catalog across Vijayawada, Guntur, and Hyderabad.
+            </p>
+          </div>
+
+          {error && (
+            <div
+              role="alert"
+              data-testid="staff-login-error"
+              className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-800"
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <label className="block space-y-1.5 text-[13px] font-semibold text-[#173E34]">
+            <span>Email address</span>
+            <input
+              type="email"
+              name="email"
+              autoComplete="username"
+              data-testid="staff-login-email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@branch.example"
+              className="w-full h-[46px] rounded-xl border border-[#DDD7CC] bg-[#FBF9F4] px-3.5 text-[14px] font-normal text-[#173E34] focus:outline-none focus:ring-2 focus:ring-[#173E34]/20 focus:border-[#173E34]"
+            />
+          </label>
+
+          <label className="block space-y-1.5 text-[13px] font-semibold text-[#173E34]">
+            <span>Password</span>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                name="password"
+                autoComplete="current-password"
+                data-testid="staff-login-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="w-full h-[46px] rounded-xl border border-[#DDD7CC] bg-[#FBF9F4] pl-3.5 pr-11 text-[14px] font-normal text-[#173E34] focus:outline-none focus:ring-2 focus:ring-[#173E34]/20 focus:border-[#173E34]"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[#5B6A62] hover:text-[#173E34] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </label>
+
+          <button
+            type="submit"
+            disabled={busy}
+            data-testid="staff-login-submit"
+            className="w-full h-[46px] rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold transition-colors cursor-pointer disabled:opacity-60"
+          >
+            {busy ? 'Signing in...' : 'Sign In'}
+          </button>
+        </form>
+
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#5B6A62] hover:text-[#173E34] cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to website
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ChangePasswordModal({
+  close,
+  onSuccess,
+}: {
+  close: () => void;
+  onSuccess: () => void;
+}) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!currentPassword) {
+      setError('Enter your current password.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setError('New password must be at least 8 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await changeStaffPassword(currentPassword, newPassword);
+      onSuccess();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update password.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="change-pwd-title"
+      data-testid="change-password-modal"
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 id="change-pwd-title" className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
+              <KeyRound className="w-5 h-5" />
+              Change Password
+            </h3>
+            <p className="text-[13px] text-[#5B6A62]">Use at least 8 characters.</p>
+          </div>
+          <button type="button" aria-label="Close password modal" onClick={close} className="p-1 text-[#5B6A62]">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>Current Password</span>
+          <input
+            type="password"
+            autoComplete="current-password"
+            data-testid="change-pwd-current"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[14px] font-normal"
+          />
+        </label>
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>New Password</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            data-testid="change-pwd-new"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[14px] font-normal"
+          />
+        </label>
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>Confirm New Password</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            data-testid="change-pwd-confirm"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[14px] font-normal"
+          />
+        </label>
+
+        {error && (
+          <p role="alert" className="text-[13px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            data-testid="change-pwd-submit"
+            className="px-4 py-2 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold disabled:opacity-60"
+          >
+            {busy ? 'Updating...' : 'Update Password'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function AddStaffModal({
+  locations,
+  close,
+  onCreated,
+}: {
+  locations: Business['locations'];
+  close: () => void;
+  onCreated: (user: StaffUser) => Promise<void> | void;
+}) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<StaffRole>('LOCATION_MANAGER');
+  const [locationId, setLocationId] = useState<string>(locations[0]?.id || '');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError('Enter the staff member name.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Enter a valid email address.');
+      return;
+    }
+    if (role !== 'SUPER_ADMIN' && !locationId) {
+      setError('Assign a branch for branch-scoped staff.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Temporary password must be at least 8 characters.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const payload: CreateStaffUserPayload = {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        role,
+        locationId: role === 'SUPER_ADMIN' ? null : locationId,
+        password,
+      };
+      const user = await createStaffUser(payload);
+      await onCreated(user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create staff account.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-staff-title"
+      data-testid="add-staff-modal"
+      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 id="add-staff-title" className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
+              <UserPlus className="w-5 h-5" />
+              Add Staff Account
+            </h3>
+            <p className="text-[13px] text-[#5B6A62]">Create a login scoped to one branch or Super Admin.</p>
+          </div>
+          <button type="button" aria-label="Close add staff modal" onClick={close} className="p-1 text-[#5B6A62]">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>Full Name</span>
+          <input
+            type="text"
+            data-testid="add-staff-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="e.g., Ramesh Kumar"
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[13px] font-normal"
+          />
+        </label>
+
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>Email Address</span>
+          <input
+            type="email"
+            data-testid="add-staff-email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="manager.gnt@example.com"
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[13px] font-normal"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+            <span>Role</span>
+            <select
+              data-testid="add-staff-role"
+              value={role}
+              onChange={(e) => setRole(e.target.value as StaffRole)}
+              className="w-full h-10 rounded-lg border border-[#DDE3DC] bg-[#F9FAF8] px-3 text-[13px] font-normal"
+            >
+              <option value="LOCATION_MANAGER">Branch Manager</option>
+              <option value="OPERATIONS_STAFF">Operations Staff</option>
+              <option value="MAINTENANCE_STAFF">Maintenance Staff</option>
+              <option value="SUPER_ADMIN">Super Admin</option>
+            </select>
+          </label>
+          <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+            <span>Branch</span>
+            <select
+              data-testid="add-staff-location"
+              disabled={role === 'SUPER_ADMIN'}
+              value={role === 'SUPER_ADMIN' ? '' : locationId}
+              onChange={(e) => setLocationId(e.target.value)}
+              className="w-full h-10 rounded-lg border border-[#DDE3DC] bg-[#F9FAF8] px-3 text-[13px] font-normal disabled:opacity-60"
+            >
+              {role === 'SUPER_ADMIN' ? (
+                <option value="">All Branches</option>
+              ) : (
+                locations.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name} ({l.code})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        </div>
+
+        <label className="block text-[12px] font-semibold text-[#173E34] space-y-1">
+          <span>Temporary Password (min 8 chars)</span>
+          <input
+            type="password"
+            autoComplete="new-password"
+            data-testid="add-staff-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Set a temporary password"
+            className="w-full h-10 rounded-lg border border-[#DDE3DC] px-3 text-[13px] font-normal"
+          />
+        </label>
+
+        {error && (
+          <p role="alert" className="text-[13px] font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            data-testid="add-staff-submit"
+            className="px-4 py-2 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold disabled:opacity-60"
+          >
+            {busy ? 'Creating...' : 'Create Account'}
           </button>
         </div>
       </form>

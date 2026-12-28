@@ -38,7 +38,7 @@ export function getPool(): Pool {
   const isLocal = isLocalDatabaseHost(connectionString);
   const created = new PgPool({
     connectionString,
-    max: 10,
+    max: process.env.VERCEL ? 5 : 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
     ssl: isLocal ? false : { rejectUnauthorized: false },

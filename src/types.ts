@@ -56,7 +56,25 @@ export type AdminTab =
   | 'inventory'
   | 'maintenance'
   | 'locations'
+  | 'staff'
   | 'audit';
+
+export type StaffRole =
+  | 'SUPER_ADMIN'
+  | 'LOCATION_MANAGER'
+  | 'OPERATIONS_STAFF'
+  | 'MAINTENANCE_STAFF';
+
+export interface StaffUser {
+  id: string;
+  email: string;
+  name: string;
+  role: StaffRole;
+  locationId: string | null;
+  active?: boolean;
+  lastLoginAt?: string | null;
+  createdAt?: string;
+}
 
 export interface Location {
   id: string;

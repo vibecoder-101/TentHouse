@@ -528,6 +528,48 @@ export const updateMaintenanceStatusSchema = z.object({
   actor: z.string().trim().min(1).max(200).optional(),
 });
 
+export const STAFF_ROLES = [
+  'SUPER_ADMIN',
+  'LOCATION_MANAGER',
+  'OPERATIONS_STAFF',
+  'MAINTENANCE_STAFF',
+] as const;
+
+export const loginSchema = z.object({
+  email: z.email('Enter a valid email address.').transform((val) => val.trim().toLowerCase()),
+  password: z.string().min(1, 'Enter your password.').max(256),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password.').max(256),
+  newPassword: z
+    .string()
+    .min(8, 'New password must be at least 8 characters long.')
+    .max(256, 'New password is too long.'),
+});
+
+export const createStaffUserSchema = z
+  .object({
+    email: z.email('Enter a valid email address.').transform((val) => val.trim().toLowerCase()),
+    name: textSchema.max(200),
+    role: z.enum(STAFF_ROLES),
+    locationId: safeIdSchema.nullable().optional(),
+    password: z
+      .string()
+      .min(8, 'Password must be at least 8 characters long.')
+      .max(256, 'Password is too long.'),
+    active: z.boolean().default(true),
+  })
+  .superRefine((data, ctx) => {
+    if (data.role !== 'SUPER_ADMIN' && !data.locationId) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['locationId'],
+        message: 'Assign a branch for non-Super Admin staff accounts.',
+      });
+    }
+  });
+
 export function formatZodIssue(error: z.ZodError): string {
   const issue = error.issues[0];
   if (!issue) return 'Validation failed.';

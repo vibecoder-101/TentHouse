@@ -1,5 +1,11 @@
 import { pathToFileURL } from 'node:url';
+import dotenv from 'dotenv';
+import { hashPassword } from './auth.ts';
 import { closePool, hasDatabase, withTransaction } from './db.ts';
+
+if (process.env.ADMIN_SEED_EMAIL === undefined || process.env.ADMIN_SEED_PASSWORD === undefined) {
+  dotenv.config({ quiet: true });
+}
 
 // Self-contained seed data aligned with businessServer.ts defaults.profile and
 // src/data/mockData.ts so `node server/seed.ts` runs directly under Node 26
@@ -749,6 +755,24 @@ export async function seedDatabase(): Promise<void> {
          ON CONFLICT (id) DO NOTHING`,
         [a.id, a.timestamp, a.actor, a.role, a.locationId, a.action, a.entity, a.details, a.createdAt],
       );
+    }
+
+    const seedEmail = process.env.ADMIN_SEED_EMAIL?.trim().toLowerCase();
+    const seedPassword = process.env.ADMIN_SEED_PASSWORD;
+    if (seedEmail && seedPassword) {
+      const existing = await client.query(
+        `SELECT id FROM public.staff_users WHERE id = 'staff-super-admin' OR lower(email) = lower($1) LIMIT 1`,
+        [seedEmail],
+      );
+      if (existing.rowCount === 0) {
+        const passwordHash = hashPassword(seedPassword);
+        await client.query(
+          `INSERT INTO public.staff_users (id, email, name, role, location_id, password_hash, active)
+           VALUES ('staff-super-admin', $1, 'Super Admin', 'SUPER_ADMIN', NULL, $2, true)
+           ON CONFLICT (id) DO NOTHING`,
+          [seedEmail, passwordHash],
+        );
+      }
     }
   });
 }

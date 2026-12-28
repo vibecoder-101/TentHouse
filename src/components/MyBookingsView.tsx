@@ -21,7 +21,9 @@ interface MyBookingsViewProps {
   items: RentalItem[];
   loading?: boolean;
   error?: string | null;
+  requiresLookup?: boolean;
   onRefresh?: () => Promise<void> | void;
+  onLookupBooking?: (bookingNumber: string, phone?: string) => Promise<boolean>;
   onAcceptOffer: (bookingId: string) => Promise<void> | void;
   onDeclineOffer: (bookingId: string) => Promise<void> | void;
   onCancelBooking: (bookingId: string) => Promise<void> | void;
@@ -41,7 +43,9 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   items,
   loading,
   error,
+  requiresLookup,
   onRefresh,
+  onLookupBooking,
   onAcceptOffer,
   onDeclineOffer,
   onCancelBooking,
@@ -53,6 +57,37 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   const [selectedId, setSelectedId] = useState<string>(bookings[0]?.id || '');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [lookupNumber, setLookupNumber] = useState('');
+  const [lookupPhone, setLookupPhone] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupNotice, setLookupNotice] = useState<string | null>(null);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onLookupBooking) return;
+    const trimmed = lookupNumber.trim();
+    if (!trimmed) {
+      setActionError('Enter your booking reference number.');
+      return;
+    }
+    setLookupBusy(true);
+    setActionError(null);
+    setLookupNotice(null);
+    try {
+      const found = await onLookupBooking(trimmed, lookupPhone.trim() || undefined);
+      if (!found) {
+        setActionError(`No booking found matching "${trimmed}". Check your reference number and try again.`);
+      } else {
+        setLookupNotice(`Found booking ${trimmed.toUpperCase()}.`);
+        setLookupNumber('');
+        setLookupPhone('');
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to look up booking.');
+    } finally {
+      setLookupBusy(false);
+    }
+  };
 
   const runAction = async (bookingId: string, fn: (id: string) => Promise<void> | void) => {
     setBusyId(bookingId);
@@ -119,6 +154,55 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
         </div>
       )}
 
+      {lookupNotice && (
+        <div role="status" className="mb-5 flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-[14px] text-emerald-900">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-700" />
+          <span>{lookupNotice}</span>
+        </div>
+      )}
+
+      {requiresLookup && onLookupBooking && (
+        <form
+          onSubmit={handleLookup}
+          className="mb-6 bg-white rounded-2xl border border-[#EAE5DC] p-5 flex flex-col md:flex-row md:items-end gap-3"
+        >
+          <div className="flex-1 min-w-0">
+            <label className="block text-[12px] font-semibold text-[#173E34] mb-1">
+              Find my booking
+            </label>
+            <input
+              type="text"
+              data-testid="booking-lookup-number"
+              value={lookupNumber}
+              onChange={(e) => setLookupNumber(e.target.value)}
+              placeholder="Enter booking reference (e.g., MM-2026-1042)"
+              className="w-full h-[42px] rounded-xl border border-[#DDD7CC] bg-[#FBF9F4] px-3.5 text-[14px]"
+            />
+          </div>
+          <div className="w-full md:w-56">
+            <label className="block text-[12px] font-semibold text-[#5B6A62] mb-1">
+              Phone (optional)
+            </label>
+            <input
+              type="tel"
+              data-testid="booking-lookup-phone"
+              value={lookupPhone}
+              onChange={(e) => setLookupPhone(e.target.value)}
+              placeholder="+91 98XXX XXXXX"
+              className="w-full h-[42px] rounded-xl border border-[#DDD7CC] bg-[#FBF9F4] px-3.5 text-[14px]"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={lookupBusy}
+            data-testid="booking-lookup-submit"
+            className="h-[42px] px-5 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            {lookupBusy ? 'Searching...' : 'Find booking'}
+          </button>
+        </form>
+      )}
+
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
         <div className="flex flex-wrap gap-2">
           {FILTER_TABS.map((t) => (
@@ -151,7 +235,9 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
         <div className="lg:col-span-5 space-y-3">
           {filtered.length === 0 ? (
             <div className="bg-white rounded-2xl border border-[#EAE5DC] p-8 text-center text-[14px] text-[#5B6A62]">
-              No bookings match this filter.
+              {requiresLookup && bookings.length === 0
+                ? 'Submit a rental request or enter your booking reference above to track its status.'
+                : 'No bookings match this filter.'}
             </div>
           ) : (
             filtered.map((bk) => {

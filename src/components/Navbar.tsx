@@ -20,7 +20,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectCategory,
   pendingCount,
 }) => {
-  const { profile, canManage } = useBusiness();
+  const { profile, canManage, authRequired } = useBusiness();
+  const showStaffPortal = Boolean(canManage || authRequired);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -189,7 +190,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             { label: 'Locations', view: 'locations' as AppView },
             { label: 'About', view: 'about' as AppView },
             { label: 'My bookings', view: 'my-bookings' as AppView },
-            ...(canManage ? [{ label: 'Staff portal', view: 'admin' as AppView }] : []),
+            ...(showStaffPortal ? [{ label: 'Staff portal', view: 'admin' as AppView }] : []),
           ].map((item) => (
             <button
               key={item.view}

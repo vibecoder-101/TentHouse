@@ -10,6 +10,8 @@ import type {
   RentalItem,
   RentalMode,
   ReturnMethod,
+  StaffRole,
+  StaffUser,
 } from './types';
 
 export interface Profile {
@@ -39,12 +41,29 @@ export interface Business {
   revision: number;
   storage?: 'postgres' | 'file';
   canManage?: boolean;
+  authRequired?: boolean;
+  user?: StaffUser | null;
   history?: AuditLogEntry[];
   profile: Profile;
   locations: Location[];
   categories: RentalCategory[];
   items: RentalItem[];
   inventory: LocationInventoryRecord[];
+}
+
+export interface AuthMeResponse {
+  authenticated: boolean;
+  user: StaffUser | null;
+  storage?: 'postgres' | 'file';
+  authRequired?: boolean;
+}
+
+export interface CreateStaffUserPayload {
+  name: string;
+  email: string;
+  role: StaffRole;
+  locationId: string | null;
+  password: string;
 }
 
 export class ApiError extends Error {
@@ -174,6 +193,7 @@ export interface CreateMaintenancePayload {
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     cache: 'no-store',
+    credentials: 'include',
     ...init,
     headers: {
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
@@ -242,11 +262,55 @@ export async function checkAvailabilityApi(
   });
 }
 
-export async function listBookingsApi(filters?: { locationId?: string; status?: string; search?: string }): Promise<Booking[]> {
+export async function getAuthMe(): Promise<AuthMeResponse> {
+  return apiRequest<AuthMeResponse>('/api/auth/me');
+}
+
+export async function loginStaff(email: string, password: string): Promise<StaffUser> {
+  const res = await apiRequest<{ user: StaffUser }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  return res.user;
+}
+
+export async function logoutStaff(): Promise<void> {
+  await apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+}
+
+export async function changeStaffPassword(currentPassword: string, newPassword: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function listStaffUsers(): Promise<StaffUser[]> {
+  const res = await apiRequest<{ users?: StaffUser[]; staff?: StaffUser[] } | StaffUser[]>('/api/staff');
+  return Array.isArray(res) ? res : res.users || res.staff || [];
+}
+
+export async function createStaffUser(payload: CreateStaffUserPayload): Promise<StaffUser> {
+  const res = await apiRequest<{ user: StaffUser }>('/api/staff', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return res.user;
+}
+
+export async function listBookingsApi(filters?: {
+  locationId?: string;
+  status?: string;
+  search?: string;
+  bookingNumber?: string;
+  phone?: string;
+}): Promise<Booking[]> {
   const params = new URLSearchParams();
   if (filters?.locationId && filters.locationId !== 'ALL') params.set('locationId', filters.locationId);
   if (filters?.status && filters.status !== 'ALL') params.set('status', filters.status);
   if (filters?.search?.trim()) params.set('search', filters.search.trim());
+  if (filters?.bookingNumber?.trim()) params.set('bookingNumber', filters.bookingNumber.trim());
+  if (filters?.phone?.trim()) params.set('phone', filters.phone.trim());
   const qs = params.toString();
   const res = await apiRequest<{ bookings: Booking[] }>(`/api/bookings${qs ? `?${qs}` : ''}`);
   return Array.isArray(res) ? res : res.bookings || [];
