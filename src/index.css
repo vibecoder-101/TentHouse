@@ -157,4 +157,20 @@ main h1 { font-family: var(--display); font-weight: 600; line-height: 1.1; lette
 
 @media print {
   .customer-site [data-reveal] { opacity: 1 !important; animation: none !important; }
+  body:has(#booking-details-print-area) * { visibility: hidden; }
+  body:has(#booking-details-print-area) #booking-details-print-area,
+  body:has(#booking-details-print-area) #booking-details-print-area * { visibility: visible; }
+  body:has(#booking-details-print-area) #booking-details-print-area {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    background: #fff;
+  }
+  .print-hide { display: none !important; }
 }

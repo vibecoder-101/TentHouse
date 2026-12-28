@@ -375,7 +375,16 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
       return;
     }
 
-    const num = `${profile.name.split(/\s+/).map(word => word[0]).join('').replace(/[^a-z0-9]/gi, '').toUpperCase() || 'EV'}-${new Date().getFullYear()}-${Math.floor(1050 + Math.random() * 890)}`;
+    const locCode =
+      (selectedLocation.code || 'MM').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MM';
+    const year = new Date().getFullYear();
+    const prefix = `${locCode}-${year}-`;
+    const maxSeq = bookings.reduce((max, b) => {
+      if (!b.bookingNumber.startsWith(prefix)) return max;
+      const n = Number(b.bookingNumber.slice(prefix.length));
+      return Number.isInteger(n) && n > max ? n : max;
+    }, 0);
+    const num = `${prefix}${String(maxSeq + 1).padStart(4, '0')}`;
     const nowLabel = new Date().toLocaleString('en-IN');
     const newBooking: Booking = {
       id: `bk-${Date.now()}`,

@@ -1,4 +1,4 @@
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { closePool, getPool, hasDatabase, withTransaction } from '../server/db.ts';
@@ -38,7 +38,10 @@ const EXPECTED_TABLES = [
   'maintenance_tasks',
   'audit_logs',
   'staff_users',
+  'booking_counters',
 ];
+
+let initialBookingCounters = [];
 
 function newRunId() {
   return randomUUID().replace(/-/g, '').slice(0, 6);
@@ -154,6 +157,17 @@ async function cleanupRun(tracker) {
       );
     }
 
+    if (tracker.restoreBookingCounters) {
+      await client.query(`DELETE FROM public.booking_counters`);
+      for (const row of initialBookingCounters) {
+        await client.query(
+          `INSERT INTO public.booking_counters (location_code, year, last_number, updated_at)
+           VALUES ($1, $2, $3, $4::timestamptz)`,
+          [row.location_code, row.year, row.last_number, row.updated_at]
+        );
+      }
+    }
+
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -175,15 +189,23 @@ function makeTracker(runId) {
     staffUserIds: [],
     restoreProfile: undefined,
     restoreRevision: undefined,
+    restoreBookingCounters: true,
   };
 }
+
+before(async () => {
+  const res = await getPool().query(
+    `SELECT location_code, year, last_number, updated_at FROM public.booking_counters`
+  );
+  initialBookingCounters = res.rows;
+});
 
 after(async () => {
   await closePool();
 });
 
 describe('postgres integration: security, RLS, and CHECK constraints', () => {
-  it('enables RLS on all 13 public tables and revokes anon/authenticated privileges', async () => {
+  it('enables RLS on all 14 public tables and revokes anon/authenticated privileges', async () => {
     const pool = getPool();
     const rlsRes = await pool.query(
       `SELECT tablename, rowsecurity
@@ -191,7 +213,7 @@ describe('postgres integration: security, RLS, and CHECK constraints', () => {
        WHERE schemaname = 'public' AND tablename = ANY($1::text[])`,
       [EXPECTED_TABLES]
     );
-    assert.equal(rlsRes.rows.length, 13, 'All 13 expected public tables must exist');
+    assert.equal(rlsRes.rows.length, 14, 'All 14 expected public tables must exist');
     for (const row of rlsRes.rows) {
       assert.equal(row.rowsecurity, true, `RLS must be enabled on public.${row.tablename}`);
     }
@@ -954,6 +976,62 @@ describe('postgres integration: concurrency, idempotency, lifecycle, maintenance
 
     const logs = await listAuditLogsInDb({ limit: 5 });
     assert.ok(logs.some((l) => l.id === saved.history[0].id));
+  });
+
+  it('generates atomic sequential branch-year booking references without slashes', async (t) => {
+    const runId = newRunId();
+    const tracker = makeTracker(runId);
+    t.after(() => cleanupRun(tracker));
+
+    const cat = await createCategoryInDb({
+      id: `test-${runId}-cat-seq`,
+      code: `T${runId}CS`,
+      name: `Test Seq ${runId}`,
+    });
+    tracker.categoryIds.push(cat.id);
+
+    const { item } = await createItemInDb({
+      id: `test-${runId}-seq-item`,
+      code: `T${runId}SI`,
+      categoryId: cat.id,
+      name: `Test Seq Item ${runId}`,
+      unit: 'pcs',
+      dailyRate: 50,
+      hourlyRate: 15,
+      stockByLocation: { 'loc-vja': 50, 'loc-gnt': 50, 'loc-hyd': 50 },
+    });
+    tracker.itemIds.push(item.id);
+
+    const makeReq = (locId, suffix) => ({
+      locationId: locId,
+      rentalMode: 'FULL_DAY',
+      fromDate: '2027-07-10',
+      toDate: '2027-07-11',
+      outboundMethod: 'PICKUP',
+      returnMethod: 'CUSTOMER_RETURN',
+      customerName: `Seq Guest ${suffix} ${runId}`,
+      customerPhone: '9848033333',
+      items: [{ itemId: item.id, quantity: 2 }],
+    });
+
+    const [vja1, vja2, gnt1] = await Promise.all([
+      createBookingInDb(makeReq('loc-vja', 'V1')),
+      createBookingInDb(makeReq('loc-vja', 'V2')),
+      createBookingInDb(makeReq('loc-gnt', 'G1')),
+    ]);
+    tracker.bookingIds.push(vja1.id, vja2.id, gnt1.id);
+
+    assert.match(vja1.bookingNumber, /^VJA-\d{4}-\d{4}$/);
+    assert.match(vja2.bookingNumber, /^VJA-\d{4}-\d{4}$/);
+    assert.match(gnt1.bookingNumber, /^GNT-\d{4}-\d{4}$/);
+    assert.equal(vja1.bookingNumber.includes('/'), false);
+    assert.equal(gnt1.bookingNumber.includes('/'), false);
+
+    const seqs = [
+      Number(vja1.bookingNumber.split('-')[2]),
+      Number(vja2.bookingNumber.split('-')[2]),
+    ].sort((a, b) => a - b);
+    assert.equal(seqs[1] - seqs[0], 1, 'Concurrent branch bookings must receive consecutive sequence numbers');
   });
 });
 

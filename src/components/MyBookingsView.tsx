@@ -5,20 +5,30 @@ import {
   AlertCircle,
   Calendar,
   CheckCircle2,
+  Clock,
   MapPin,
   RefreshCw,
   Search,
   Truck,
   XCircle,
 } from 'lucide-react';
-import { Booking, BookingStatus, RentalItem } from '../types';
+import { Booking, BookingStatus, RentalCategory, RentalItem } from '../types';
 import { STATUS_META } from '../data/mockData';
 import { formatCurrency, UNIT_LABELS } from '../utils/availability';
 import { StatusBadge } from './StatusBadge';
+import {
+  BookingProgress,
+  CopyRefButton,
+  formatBookingDuration,
+  FULFILMENT_STATUS_META,
+  PAYMENT_STATUS_META,
+} from './BookingProgress';
+import { ItemMedia } from './ItemMedia';
 
 interface MyBookingsViewProps {
   bookings: Booking[];
   items: RentalItem[];
+  categories?: RentalCategory[];
   loading?: boolean;
   error?: string | null;
   requiresLookup?: boolean;
@@ -41,6 +51,7 @@ const FILTER_TABS: Array<{ label: string; value: 'ALL' | BookingStatus }> = [
 export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
   bookings,
   items,
+  categories = [],
   loading,
   error,
   requiresLookup,
@@ -175,7 +186,7 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
               data-testid="booking-lookup-number"
               value={lookupNumber}
               onChange={(e) => setLookupNumber(e.target.value)}
-              placeholder="Enter booking reference (e.g., MM-2026-1042)"
+              placeholder="Enter booking reference (e.g., VJA-2026-0001)"
               className="w-full h-[42px] rounded-xl border border-[#DDD7CC] bg-[#FBF9F4] px-3.5 text-[14px]"
             />
           </div>
@@ -283,16 +294,50 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
           {selected ? (
             <div className="bg-white rounded-2xl border border-[#EAE5DC] p-6 sm:p-7 space-y-6">
               <div className="flex flex-wrap items-start justify-between gap-3 pb-5 border-b border-[#EAE5DC]">
-                <div>
+                <div className="min-w-0">
                   <span className="text-[12px] font-medium text-[#5B6A62]">Booking reference</span>
-                  <h2 className="text-[22px] font-semibold text-[#173E34] tabular-nums">
-                    {selected.bookingNumber}
-                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                    <h2 className="text-[22px] font-semibold text-[#173E34] tabular-nums">
+                      {selected.bookingNumber}
+                    </h2>
+                    <CopyRefButton value={selected.bookingNumber} />
+                  </div>
                   <p className="text-[13px] text-[#5B6A62] mt-1">
                     {STATUS_META[selected.status].desc}
+                    {selected.createdAt ? ` · Requested ${selected.createdAt}` : ''}
                   </p>
                 </div>
                 <StatusBadge status={selected.status} size="md" />
+              </div>
+
+              <BookingProgress
+                status={selected.status}
+                audience="customer"
+                reason={selected.rejectReason || selected.revisedReason}
+              />
+
+              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE3DC] bg-[#FBF9F4] px-2.5 py-1 text-[#45544C]">
+                  <strong className="text-[#173E34]">Payment:</strong>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${PAYMENT_STATUS_META[selected.paymentStatus].tone}`}
+                  >
+                    {PAYMENT_STATUS_META[selected.paymentStatus].label}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DDE3DC] bg-[#FBF9F4] px-2.5 py-1 text-[#45544C]">
+                  <strong className="text-[#173E34]">Fulfilment:</strong>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${FULFILMENT_STATUS_META[selected.fulfilmentStatus].tone}`}
+                  >
+                    {FULFILMENT_STATUS_META[selected.fulfilmentStatus].label}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#DDE3DC] bg-[#FBF9F4] px-2.5 py-1 text-[#45544C]">
+                  <Clock className="w-3.5 h-3.5 text-[#5B6A62]" />
+                  {selected.rentalMode === 'FULL_DAY' ? 'Full day' : 'Hourly'} ·{' '}
+                  <strong className="text-[#173E34]">{formatBookingDuration(selected)}</strong>
+                </span>
               </div>
 
               {selected.status === 'AWAITING_CUSTOMER_ACCEPTANCE' && (
@@ -328,61 +373,161 @@ export const MyBookingsView: React.FC<MyBookingsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-[13px]">
                 <div className="bg-[#FBF9F4] rounded-xl p-3.5 border border-[#EAE5DC]">
                   <span className="text-[#5B6A62] block text-[12px] mb-1">Branch</span>
-                  <span className="font-semibold text-[#173E34] flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5" />
-                    {LOCATIONS.find((l) => l.id === selected.locationId)?.name || 'Archived branch'}
-                  </span>
+                  {(() => {
+                    const loc = LOCATIONS.find((l) => l.id === selected.locationId);
+                    return (
+                      <>
+                        <span className="font-semibold text-[#173E34] flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 shrink-0" />
+                          {loc ? `${loc.name} (${loc.code})` : 'Archived branch'}
+                        </span>
+                        {loc?.phone && (
+                          <a
+                            href={`tel:${loc.phone}`}
+                            className="text-[12px] text-[#356B55] hover:underline mt-0.5 inline-block tabular-nums"
+                          >
+                            {loc.phone}
+                          </a>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
                 <div className="bg-[#FBF9F4] rounded-xl p-3.5 border border-[#EAE5DC]">
-                  <span className="text-[#5B6A62] block text-[12px] mb-1">Dates</span>
+                  <span className="text-[#5B6A62] block text-[12px] mb-1">
+                    Dates ({formatBookingDuration(selected)})
+                  </span>
                   <span className="font-semibold text-[#173E34] flex items-center gap-1.5 tabular-nums">
-                    <Calendar className="w-3.5 h-3.5" />
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
                     {selected.displayFrom} → {selected.displayTo}
                   </span>
                 </div>
                 <div className="bg-[#FBF9F4] rounded-xl p-3.5 border border-[#EAE5DC]">
-                  <span className="text-[#5B6A62] block text-[12px] mb-1">Fulfilment</span>
+                  <span className="text-[#5B6A62] block text-[12px] mb-1">Delivery / Pickup</span>
                   <span className="font-semibold text-[#173E34] flex items-center gap-1.5">
-                    <Truck className="w-3.5 h-3.5" />
-                    {selected.outboundMethod === 'DELIVERY' ? 'Delivery' : 'Pickup'}
+                    <Truck className="w-3.5 h-3.5 shrink-0" />
+                    {selected.outboundMethod === 'DELIVERY' ? 'Venue delivery' : 'Branch pickup'}
+                  </span>
+                  <span className="text-[12px] text-[#5B6A62] block mt-0.5">
+                    Return:{' '}
+                    {selected.returnMethod === 'SHOP_COLLECTION'
+                      ? 'Branch collection'
+                      : 'Customer drop-off'}
                   </span>
                 </div>
               </div>
 
+              {(selected.deliveryAddress || selected.customerNote) && (
+                <div className="rounded-xl bg-[#FBF9F4] border border-[#EAE5DC] p-3.5 text-[13px] space-y-1.5">
+                  {selected.deliveryAddress && (
+                    <p className="text-[#45544C]">
+                      <strong className="text-[#173E34]">Venue address:</strong>{' '}
+                      {selected.deliveryAddress}
+                    </p>
+                  )}
+                  {selected.customerNote && (
+                    <p className="text-[#45544C]">
+                      <strong className="text-[#173E34]">Your note:</strong>{' '}
+                      {selected.customerNote}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div>
-                <h3 className="text-[14px] font-semibold text-[#173E34] mb-2.5">Requested items</h3>
+                <h3 className="text-[14px] font-semibold text-[#173E34] mb-2.5">
+                  Requested items ({selected.items.length})
+                </h3>
                 <div className="rounded-xl border border-[#EAE5DC] overflow-hidden">
-                  <table className="w-full text-[14px]">
-                    <thead className="bg-[#FBF9F4] text-[#5B6A62] text-[12px]">
-                      <tr>
-                        <th className="text-left px-4 py-2.5 font-semibold">Item</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Qty</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Rate</th>
-                        <th className="text-right px-4 py-2.5 font-semibold">Total</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#F3EFE9]">
-                      {selected.items.map((bi) => {
-                        const meta = items.find((i) => i.id === bi.itemId);
-                        return (
-                          <tr key={bi.itemId}>
-                            <td className="px-4 py-3 font-medium text-[#173E34]">
-                              {meta?.name || 'Rental Item'}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums">
-                              {bi.quantity} {meta ? UNIT_LABELS[meta.unit].plural : ''}
-                            </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-[#5B6A62]">
-                              {formatCurrency(bi.unitRateSnapshot)}
-                            </td>
-                            <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums">
-                              {formatCurrency(bi.lineTotalSnapshot)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13.5px]">
+                      <thead className="bg-[#FBF9F4] text-[#5B6A62] text-[12px]">
+                        <tr>
+                          <th className="text-left px-4 py-2.5 font-semibold">Item & Code</th>
+                          <th className="text-right px-4 py-2.5 font-semibold">Qty</th>
+                          <th className="text-right px-4 py-2.5 font-semibold">Rate</th>
+                          <th className="text-right px-4 py-2.5 font-semibold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F3EFE9]">
+                        {selected.items.map((bi) => {
+                          const meta = items.find((i) => i.id === bi.itemId);
+                          const cat = meta
+                            ? categories.find((c) => c.id === meta.categoryId)
+                            : undefined;
+                          return (
+                            <tr key={bi.itemId}>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-3">
+                                  {meta && (
+                                    <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[#EAE5DC] bg-[#FBF9F4]">
+                                      <ItemMedia
+                                        src={meta.image}
+                                        alt={meta.name}
+                                        categoryId={meta.categoryId}
+                                        iconSize={18}
+                                      />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="font-medium text-[#173E34]">
+                                      {meta?.name || 'Rental Item'}
+                                    </div>
+                                    <div className="text-[11.5px] text-[#5B6A62] flex flex-wrap items-center gap-1.5 mt-0.5">
+                                      {cat && <span>{cat.name}</span>}
+                                      {cat && meta?.code && <span>·</span>}
+                                      {meta?.code && (
+                                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#F3F5F2] border border-[#DDE3DC] text-[#173E34]">
+                                          {meta.code}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                                {bi.quantity} {meta ? UNIT_LABELS[meta.unit].plural : ''}
+                              </td>
+                              <td className="px-4 py-3 text-right tabular-nums text-[#5B6A62] whitespace-nowrap">
+                                {formatCurrency(bi.unitRateSnapshot)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                                {formatCurrency(bi.lineTotalSnapshot)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot className="bg-[#FBF9F4] border-t border-[#EAE5DC] text-[13px]">
+                        <tr>
+                          <td colSpan={3} className="px-4 py-2 text-[#5B6A62]">
+                            Item rental estimate
+                          </td>
+                          <td className="px-4 py-2 text-right font-semibold text-[#173E34] tabular-nums">
+                            {formatCurrency(selected.subtotal)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td colSpan={3} className="px-4 py-1.5 text-[#5B6A62] text-[12px]">
+                            Delivery / collection charges
+                          </td>
+                          <td className="px-4 py-1.5 text-right text-[12px] text-[#5B6A62] tabular-nums">
+                            {selected.deliveryFee > 0
+                              ? formatCurrency(selected.deliveryFee)
+                              : 'Confirmed by branch'}
+                          </td>
+                        </tr>
+                        <tr className="border-t border-[#EAE5DC]">
+                          <td colSpan={3} className="px-4 py-2.5 font-semibold text-[#173E34]">
+                            Estimated total
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-semibold text-[15px] text-[#173E34] tabular-nums">
+                            {formatCurrency(selected.estimatedTotal)}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
               </div>
 

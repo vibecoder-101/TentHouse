@@ -7,8 +7,6 @@ import {
   Boxes,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
   Clock,
   Database,
@@ -20,10 +18,13 @@ import {
   LayoutDashboard,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   PackagePlus,
   PanelsTopLeft,
+  Phone,
   Plus,
+  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -69,6 +70,14 @@ import { getBookingReturnAlert, ReturnAlertInfo } from '../utils/returnAlerts';
 import { Logo } from './Logo';
 import { StatusBadge } from './StatusBadge';
 import { ItemMedia } from './ItemMedia';
+import {
+  BookingProgress,
+  CopyRefButton,
+  formatBookingDuration,
+  FULFILMENT_STATUS_META,
+  PAYMENT_STATUS_META,
+} from './BookingProgress';
+import { STATUS_META } from '../data/mockData';
 
 const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   SUPER_ADMIN: 'Super Admin',
@@ -474,7 +483,7 @@ function Portal({
   const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState<string>('ALL');
   const [inventorySearch, setInventorySearch] = useState('');
   const [bookingStatusFilter, setBookingStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'RETURNS_DUE' | 'ACTIVE' | 'AWAITING_CUSTOMER_ACCEPTANCE' | 'COMPLETED' | 'CLOSED'>('ALL');
-  const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
+  const [detailBookingId, setDetailBookingId] = useState<string | null>(null);
   const [maintStatusFilter, setMaintStatusFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
   const [auditActionFilter, setAuditActionFilter] = useState<string>('ALL');
   const [auditSearch, setAuditSearch] = useState('');
@@ -592,6 +601,11 @@ function Portal({
   const overdueReturnsCount = useMemo(
     () => returnAlertsList.filter((e) => e.alert.severity === 'OVERDUE').length,
     [returnAlertsList]
+  );
+
+  const detailBooking = useMemo(
+    () => bookings.find((b) => b.id === detailBookingId) || null,
+    [bookings, detailBookingId]
   );
 
   const filteredBookings = useMemo(() => {
@@ -1552,7 +1566,13 @@ function Portal({
                             }
                           >
                             <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums">
-                              {bk.bookingNumber}
+                              <button
+                                type="button"
+                                onClick={() => setDetailBookingId(bk.id)}
+                                className="hover:underline cursor-pointer"
+                              >
+                                {bk.bookingNumber}
+                              </button>
                             </td>
                             <td className="px-4 py-3">
                               <div className="font-medium text-[#173E34]">{bk.customerName}</div>
@@ -1578,7 +1598,16 @@ function Portal({
                             <td className="px-4 py-3">
                               <StatusBadge status={bk.status} />
                             </td>
-                            <td className="px-5 py-3 text-right whitespace-nowrap">
+                            <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
+                              <button
+                                type="button"
+                                data-testid={`view-booking-${bk.bookingNumber}`}
+                                onClick={() => setDetailBookingId(bk.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[12px] font-medium cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
                               {onTransitionBooking &&
                                 (bk.status === 'IN_PROGRESS' || bk.status === 'RETURN_PENDING') && (
                                   <button
@@ -1667,7 +1696,13 @@ function Portal({
                         {pendingApprovals.map((bk) => (
                           <tr key={bk.id} className="hover:bg-[#F7F9F5]">
                             <td className="px-5 py-3.5 font-semibold text-[#173E34] tabular-nums">
-                              {bk.bookingNumber}
+                              <button
+                                type="button"
+                                onClick={() => setDetailBookingId(bk.id)}
+                                className="hover:underline cursor-pointer"
+                              >
+                                {bk.bookingNumber}
+                              </button>
                             </td>
                             <td className="px-5 py-3.5">
                               <div className="font-medium text-[#173E34]">{bk.customerName}</div>
@@ -1685,6 +1720,15 @@ function Portal({
                               {formatCurrency(bk.estimatedTotal)}
                             </td>
                             <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                              <button
+                                type="button"
+                                data-testid={`view-booking-${bk.bookingNumber}`}
+                                onClick={() => setDetailBookingId(bk.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[13px] font-medium cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
                               <button
                                 disabled={busyActionKey === `approve-${bk.id}`}
                                 onClick={() =>
@@ -1790,220 +1834,176 @@ function Portal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EDF1EB]">
-                      {filteredBookings.map((bk) => {
-                        const expanded = expandedBookingId === bk.id;
-                        return (
-                          <React.Fragment key={bk.id}>
-                            <tr
-                              data-testid={`booking-row-${bk.bookingNumber}`}
-                              className="hover:bg-[#F7F9F5]"
+                      {filteredBookings.map((bk) => (
+                        <tr
+                          key={bk.id}
+                          data-testid={`booking-row-${bk.bookingNumber}`}
+                          className="hover:bg-[#F7F9F5]"
+                        >
+                          <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setDetailBookingId(bk.id)}
+                              className="hover:underline cursor-pointer"
                             >
-                              <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setExpandedBookingId(expanded ? null : bk.id)}
-                                  className="inline-flex items-center gap-1 hover:underline"
+                              {bk.bookingNumber}
+                            </button>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-[#173E34]">{bk.customerName}</div>
+                            <div className="text-[11px] text-[#5B6A62]">{bk.customerPhone}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
+                          </td>
+                          <td className="px-4 py-3 tabular-nums text-[#5B6A62] whitespace-nowrap">
+                            <div>{bk.displayFrom} → {bk.displayTo}</div>
+                            {returnAlertByBookingId.has(bk.id) && (() => {
+                              const alert = returnAlertByBookingId.get(bk.id)!;
+                              return (
+                                <span
+                                  className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                    alert.severity === 'OVERDUE'
+                                      ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                      : alert.severity === 'DUE_TODAY'
+                                      ? 'bg-orange-100 text-orange-800 border-orange-200'
+                                      : 'bg-amber-100 text-amber-800 border-amber-200'
+                                  }`}
                                 >
-                                  {expanded ? (
-                                    <ChevronUp className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <ChevronDown className="w-3.5 h-3.5" />
-                                  )}
-                                  {bk.bookingNumber}
+                                  <BellRing className="w-3 h-3" />
+                                  {alert.label}
+                                </span>
+                              );
+                            })()}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusBadge status={bk.status} />
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                            {formatCurrency(bk.estimatedTotal)}
+                          </td>
+                          <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
+                            <button
+                              type="button"
+                              data-testid={`view-details-${bk.bookingNumber}`}
+                              onClick={() => setDetailBookingId(bk.id)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[12px] font-medium cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              View details
+                            </button>
+                            {bk.status === 'PENDING_APPROVAL' && (
+                              <>
+                                <button
+                                  data-testid={`approve-booking-${bk.bookingNumber}`}
+                                  disabled={busyActionKey === `approve-${bk.id}`}
+                                  onClick={() =>
+                                    runBookingAction(
+                                      `approve-${bk.id}`,
+                                      () => onApprove(bk.id),
+                                      `Approved ${bk.bookingNumber}.`
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
+                                >
+                                  Approve
                                 </button>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="font-medium text-[#173E34]">{bk.customerName}</div>
-                                <div className="text-[11px] text-[#5B6A62]">{bk.customerPhone}</div>
-                              </td>
-                              <td className="px-4 py-3">
-                                {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
-                              </td>
-                              <td className="px-4 py-3 tabular-nums text-[#5B6A62] whitespace-nowrap">
-                                <div>{bk.displayFrom} → {bk.displayTo}</div>
-                                {returnAlertByBookingId.has(bk.id) && (() => {
-                                  const alert = returnAlertByBookingId.get(bk.id)!;
-                                  return (
-                                    <span
-                                      className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                                        alert.severity === 'OVERDUE'
-                                          ? 'bg-rose-100 text-rose-800 border-rose-200'
-                                          : alert.severity === 'DUE_TODAY'
-                                          ? 'bg-orange-100 text-orange-800 border-orange-200'
-                                          : 'bg-amber-100 text-amber-800 border-amber-200'
-                                      }`}
-                                    >
-                                      <BellRing className="w-3 h-3" />
-                                      {alert.label}
-                                    </span>
-                                  );
-                                })()}
-                              </td>
-                              <td className="px-4 py-3">
-                                <StatusBadge status={bk.status} />
-                              </td>
-                              <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                                {formatCurrency(bk.estimatedTotal)}
-                              </td>
-                              <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
-                                {bk.status === 'PENDING_APPROVAL' && (
-                                  <>
-                                    <button
-                                      data-testid={`approve-booking-${bk.bookingNumber}`}
-                                      disabled={busyActionKey === `approve-${bk.id}`}
-                                      onClick={() =>
-                                        runBookingAction(
-                                          `approve-${bk.id}`,
-                                          () => onApprove(bk.id),
-                                          `Approved ${bk.bookingNumber}.`
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      data-testid={`reject-booking-${bk.bookingNumber}`}
-                                      onClick={() => {
-                                        setRejectModalId(bk.id);
-                                        setRejectReason('');
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[12px] font-semibold"
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
-                                {onTransitionBooking && bk.status === 'APPROVED' && (
-                                  <button
-                                    disabled={busyActionKey === `confirm-${bk.id}`}
-                                    onClick={() =>
-                                      runBookingAction(
-                                        `confirm-${bk.id}`,
-                                        () => onTransitionBooking(bk.id, 'confirm'),
-                                        `Confirmed ${bk.bookingNumber}.`
-                                      )
-                                    }
-                                    className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
-                                  >
-                                    Confirm
-                                  </button>
-                                )}
-                                {onTransitionBooking && bk.status === 'CONFIRMED' && (
-                                  <button
-                                    disabled={busyActionKey === `handover-${bk.id}`}
-                                    onClick={() =>
-                                      runBookingAction(
-                                        `handover-${bk.id}`,
-                                        () => onTransitionBooking(bk.id, 'handover'),
-                                        `Marked ${bk.bookingNumber} handed over.`
-                                      )
-                                    }
-                                    className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
-                                  >
-                                    Hand over
-                                  </button>
-                                )}
-                                {onTransitionBooking && bk.status === 'IN_PROGRESS' && (
-                                  <button
-                                    disabled={busyActionKey === `return-${bk.id}`}
-                                    onClick={() =>
-                                      runBookingAction(
-                                        `return-${bk.id}`,
-                                        () => onTransitionBooking(bk.id, 'return_initiate'),
-                                        `Return initiated for ${bk.bookingNumber}.`
-                                      )
-                                    }
-                                    className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-[12px] font-semibold disabled:opacity-60"
-                                  >
-                                    Return due
-                                  </button>
-                                )}
-                                {onTransitionBooking &&
-                                  (bk.status === 'IN_PROGRESS' || bk.status === 'RETURN_PENDING') && (
-                                    <button
-                                      disabled={busyActionKey === `complete-${bk.id}`}
-                                      onClick={() =>
-                                        runBookingAction(
-                                          `complete-${bk.id}`,
-                                          () => onTransitionBooking(bk.id, 'complete'),
-                                          `Marked ${bk.bookingNumber} returned & completed.`
-                                        )
-                                      }
-                                      className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
-                                    >
-                                      Mark returned
-                                    </button>
-                                  )}
-                                {onCancel &&
-                                  ['APPROVED', 'CONFIRMED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
-                                    bk.status
-                                  ) && (
-                                    <button
-                                      disabled={busyActionKey === `cancel-${bk.id}`}
-                                      onClick={() => {
-                                        if (confirm(`Cancel booking ${bk.bookingNumber}?`)) {
-                                          runBookingAction(
-                                            `cancel-${bk.id}`,
-                                            () => onCancel(bk.id, 'Cancelled by branch admin'),
-                                            `Cancelled ${bk.bookingNumber}.`
-                                          );
-                                        }
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg border border-[#DDE3DC] text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[12px] font-medium disabled:opacity-60"
-                                    >
-                                      Cancel
-                                    </button>
-                                  )}
-                              </td>
-                            </tr>
-                            {expanded && (
-                              <tr className="bg-[#F9FAF7]">
-                                <td colSpan={7} className="px-6 py-4 space-y-2 text-[12px]">
-                                  <div className="flex flex-wrap gap-x-6 gap-y-1 text-[#5B6A62]">
-                                    <span>
-                                      <strong className="text-[#173E34]">Fulfilment:</strong>{' '}
-                                      {bk.outboundMethod} / {bk.returnMethod}
-                                    </span>
-                                    {bk.deliveryAddress && (
-                                      <span>
-                                        <strong className="text-[#173E34]">Venue:</strong>{' '}
-                                        {bk.deliveryAddress}
-                                      </span>
-                                    )}
-                                    {bk.customerNote && (
-                                      <span>
-                                        <strong className="text-[#173E34]">Note:</strong>{' '}
-                                        {bk.customerNote}
-                                      </span>
-                                    )}
-                                    {bk.rejectReason && (
-                                      <span className="text-rose-700">
-                                        <strong>Reason:</strong> {bk.rejectReason}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex flex-wrap gap-2 pt-1">
-                                    {bk.items.map((bi) => {
-                                      const meta = items.find((i) => i.id === bi.itemId);
-                                      return (
-                                        <span
-                                          key={bi.itemId}
-                                          className="px-2.5 py-1 rounded-lg bg-white border border-[#DDE3DC] tabular-nums"
-                                        >
-                                          <strong>{meta?.name || bi.itemId}</strong>: {bi.quantity}{' '}
-                                          {meta ? UNIT_LABELS[meta.unit].plural : ''} (
-                                          {formatCurrency(bi.lineTotalSnapshot)})
-                                        </span>
-                                      );
-                                    })}
-                                  </div>
-                                </td>
-                              </tr>
+                                <button
+                                  data-testid={`reject-booking-${bk.bookingNumber}`}
+                                  onClick={() => {
+                                    setRejectModalId(bk.id);
+                                    setRejectReason('');
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[12px] font-semibold"
+                                >
+                                  Reject
+                                </button>
+                              </>
                             )}
-                          </React.Fragment>
-                        );
-                      })}
+                            {onTransitionBooking && bk.status === 'APPROVED' && (
+                              <button
+                                disabled={busyActionKey === `confirm-${bk.id}`}
+                                onClick={() =>
+                                  runBookingAction(
+                                    `confirm-${bk.id}`,
+                                    () => onTransitionBooking(bk.id, 'confirm'),
+                                    `Confirmed ${bk.bookingNumber}.`
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                              >
+                                Confirm
+                              </button>
+                            )}
+                            {onTransitionBooking && bk.status === 'CONFIRMED' && (
+                              <button
+                                disabled={busyActionKey === `handover-${bk.id}`}
+                                onClick={() =>
+                                  runBookingAction(
+                                    `handover-${bk.id}`,
+                                    () => onTransitionBooking(bk.id, 'handover'),
+                                    `Marked ${bk.bookingNumber} handed over.`
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                              >
+                                Hand over
+                              </button>
+                            )}
+                            {onTransitionBooking && bk.status === 'IN_PROGRESS' && (
+                              <button
+                                disabled={busyActionKey === `return-${bk.id}`}
+                                onClick={() =>
+                                  runBookingAction(
+                                    `return-${bk.id}`,
+                                    () => onTransitionBooking(bk.id, 'return_initiate'),
+                                    `Return initiated for ${bk.bookingNumber}.`
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-[12px] font-semibold disabled:opacity-60"
+                              >
+                                Return due
+                              </button>
+                            )}
+                            {onTransitionBooking &&
+                              (bk.status === 'IN_PROGRESS' || bk.status === 'RETURN_PENDING') && (
+                                <button
+                                  disabled={busyActionKey === `complete-${bk.id}`}
+                                  onClick={() =>
+                                    runBookingAction(
+                                      `complete-${bk.id}`,
+                                      () => onTransitionBooking(bk.id, 'complete'),
+                                      `Marked ${bk.bookingNumber} returned & completed.`
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
+                                >
+                                  Mark returned
+                                </button>
+                              )}
+                            {onCancel &&
+                              ['APPROVED', 'CONFIRMED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
+                                bk.status
+                              ) && (
+                                <button
+                                  disabled={busyActionKey === `cancel-${bk.id}`}
+                                  onClick={() => {
+                                    if (confirm(`Cancel booking ${bk.bookingNumber}?`)) {
+                                      runBookingAction(
+                                        `cancel-${bk.id}`,
+                                        () => onCancel(bk.id, 'Cancelled by branch admin'),
+                                        `Cancelled ${bk.bookingNumber}.`
+                                      );
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg border border-[#DDE3DC] text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[12px] font-medium disabled:opacity-60"
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -2797,6 +2797,51 @@ function Portal({
             flashNotice(`Created account for ${user.name} (${user.email}).`);
             await onRefreshOps?.();
           }}
+        />
+      )}
+
+      {/* Booking Details Modal */}
+      {detailBooking && (
+        <BookingDetailsModal
+          booking={detailBooking}
+          data={data}
+          alert={returnAlertByBookingId.get(detailBooking.id)}
+          busyActionKey={busyActionKey}
+          onApprove={() =>
+            runBookingAction(
+              `approve-${detailBooking.id}`,
+              () => onApprove(detailBooking.id),
+              `Approved ${detailBooking.bookingNumber}.`
+            )
+          }
+          onOpenReject={() => {
+            setRejectModalId(detailBooking.id);
+            setRejectReason('');
+          }}
+          onTransition={
+            onTransitionBooking
+              ? (action, successMsg) =>
+                  runBookingAction(
+                    `${action}-${detailBooking.id}`,
+                    () => onTransitionBooking(detailBooking.id, action),
+                    successMsg
+                  )
+              : undefined
+          }
+          onCancel={
+            onCancel
+              ? () => {
+                  if (confirm(`Cancel booking ${detailBooking.bookingNumber}?`)) {
+                    runBookingAction(
+                      `cancel-${detailBooking.id}`,
+                      () => onCancel(detailBooking.id, 'Cancelled by branch admin'),
+                      `Cancelled ${detailBooking.bookingNumber}.`
+                    );
+                  }
+                }
+              : undefined
+          }
+          close={() => setDetailBookingId(null)}
         />
       )}
 
@@ -3883,6 +3928,462 @@ function AddStaffModal({
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+function BookingDetailsModal({
+  booking,
+  data,
+  alert,
+  busyActionKey,
+  onApprove,
+  onOpenReject,
+  onTransition,
+  onCancel,
+  close,
+}: {
+  booking: Booking;
+  data: Business;
+  alert?: ReturnAlertInfo;
+  busyActionKey: string | null;
+  onApprove: () => void;
+  onOpenReject: () => void;
+  onTransition?: (action: BookingTransitionAction, successMsg: string) => void;
+  onCancel?: () => void;
+  close: () => void;
+}) {
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [close]);
+
+  const loc = data.locations.find((l) => l.id === booking.locationId);
+  const durationLabel = formatBookingDuration(booking);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="booking-details-title"
+      data-testid="booking-details-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+    >
+      <div
+        id="booking-details-print-area"
+        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden"
+      >
+        {/* Header */}
+        <div className="px-5 sm:px-6 py-4 border-b border-[#DDE3DC] flex items-start justify-between gap-3 bg-[#FBF9F4]">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5B6A62]">
+                Booking slip
+              </span>
+              {alert && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                    alert.severity === 'OVERDUE'
+                      ? 'bg-rose-100 text-rose-800 border-rose-200'
+                      : alert.severity === 'DUE_TODAY'
+                      ? 'bg-orange-100 text-orange-800 border-orange-200'
+                      : 'bg-amber-100 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  <BellRing className="w-3 h-3" />
+                  {alert.label}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mt-1">
+              <h3
+                id="booking-details-title"
+                className="text-[22px] font-semibold text-[#173E34] tabular-nums"
+              >
+                {booking.bookingNumber}
+              </h3>
+              <CopyRefButton value={booking.bookingNumber} className="print-hide" />
+              <StatusBadge status={booking.status} size="md" />
+            </div>
+            <p className="text-[12.5px] text-[#5B6A62] mt-1">
+              {STATUS_META[booking.status].desc}
+              {booking.createdAt ? ` · Created ${booking.createdAt}` : ''}
+              {booking.status === 'PENDING_APPROVAL' && booking.approvalDueAt
+                ? ` · Review by ${booking.approvalDueAt}`
+                : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Close booking details"
+            onClick={close}
+            className="print-hide p-1.5 rounded-lg text-[#5B6A62] hover:bg-[#EAE5DC]/60 hover:text-[#173E34] cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+          <BookingProgress
+            status={booking.status}
+            audience="admin"
+            reason={booking.rejectReason || booking.revisedReason}
+          />
+
+          {/* 4 summary cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[12.5px]">
+            <div className="rounded-xl border border-[#DDE3DC] bg-[#FBF9F4]/70 p-3.5 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5B6A62]">
+                Customer
+              </div>
+              <div className="text-[14px] font-semibold text-[#173E34]">{booking.customerName}</div>
+              {booking.customerPhone && (
+                <a
+                  href={`tel:${booking.customerPhone}`}
+                  className="flex items-center gap-1.5 text-[#356B55] hover:underline tabular-nums"
+                >
+                  <Phone className="w-3.5 h-3.5 shrink-0" />
+                  {booking.customerPhone}
+                </a>
+              )}
+              {booking.customerEmail && (
+                <a
+                  href={`mailto:${booking.customerEmail}`}
+                  className="flex items-center gap-1.5 text-[#5B6A62] hover:text-[#173E34] hover:underline truncate"
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{booking.customerEmail}</span>
+                </a>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[#DDE3DC] bg-[#FBF9F4]/70 p-3.5 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5B6A62]">
+                Branch & Timing
+              </div>
+              <div className="text-[14px] font-semibold text-[#173E34]">
+                {loc ? `${loc.name} (${loc.code})` : 'Archived branch'}
+              </div>
+              <div className="tabular-nums text-[#45544C]">
+                {booking.displayFrom} → {booking.displayTo}
+              </div>
+              <div className="text-[12px] text-[#5B6A62]">
+                {booking.rentalMode === 'FULL_DAY' ? 'Full-day rental' : 'Hourly rental'} ·{' '}
+                <strong className="text-[#173E34]">{durationLabel}</strong>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#DDE3DC] bg-[#FBF9F4]/70 p-3.5 space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5B6A62]">
+                Fulfilment & Venue
+              </div>
+              <div className="text-[#173E34] font-semibold">
+                {booking.outboundMethod === 'DELIVERY' ? 'Venue delivery' : 'Branch pickup'}
+              </div>
+              <div className="text-[#5B6A62]">
+                Return:{' '}
+                <strong className="text-[#45544C]">
+                  {booking.returnMethod === 'SHOP_COLLECTION'
+                    ? 'Branch collection'
+                    : 'Customer drop-off'}
+                </strong>
+              </div>
+              {booking.deliveryAddress && (
+                <div className="text-[12px] text-[#45544C] pt-0.5 leading-snug">
+                  {booking.deliveryAddress}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-[#DDE3DC] bg-[#FBF9F4]/70 p-3.5 space-y-2">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#5B6A62]">
+                Status Breakdown
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5B6A62]">Payment</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${PAYMENT_STATUS_META[booking.paymentStatus].tone}`}
+                  >
+                    {PAYMENT_STATUS_META[booking.paymentStatus].label}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#5B6A62]">Fulfilment</span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${FULFILMENT_STATUS_META[booking.fulfilmentStatus].tone}`}
+                  >
+                    {FULFILMENT_STATUS_META[booking.fulfilmentStatus].label}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-[#EAE5DC]">
+                  <span className="text-[#5B6A62]">Items</span>
+                  <strong className="text-[#173E34] tabular-nums">
+                    {booking.items.length} line {booking.items.length === 1 ? 'item' : 'items'}
+                  </strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {(booking.customerNote || booking.adminNote || booking.revisedReason || booking.rejectReason) && (
+            <div className="rounded-xl border border-[#DDE3DC] bg-[#F7F9F5] p-3.5 space-y-1.5 text-[13px]">
+              {booking.customerNote && (
+                <p className="text-[#45544C]">
+                  <strong className="text-[#173E34]">Customer note:</strong> {booking.customerNote}
+                </p>
+              )}
+              {booking.adminNote && (
+                <p className="text-[#45544C]">
+                  <strong className="text-[#173E34]">Admin note:</strong> {booking.adminNote}
+                </p>
+              )}
+              {booking.revisedReason && (
+                <p className="text-blue-900">
+                  <strong>Revision note:</strong> {booking.revisedReason}
+                </p>
+              )}
+              {booking.rejectReason && (
+                <p className="text-rose-800">
+                  <strong>Rejection reason:</strong> {booking.rejectReason}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Godown picking list */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="text-[14px] font-semibold text-[#173E34]">
+                Godown picking list
+              </h4>
+              <span className="text-[12px] text-[#5B6A62]">
+                {loc ? `${loc.name} godown` : 'Branch'} · {durationLabel}
+              </span>
+            </div>
+            <div className="rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
+                    <tr>
+                      <th className="text-left px-4 py-2.5 font-semibold">Item & Category Code</th>
+                      <th className="text-right px-4 py-2.5 font-semibold">Qty</th>
+                      <th className="text-right px-4 py-2.5 font-semibold">Rate</th>
+                      <th className="text-right px-4 py-2.5 font-semibold">Line Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EDF1EB]">
+                    {booking.items.map((bi) => {
+                      const meta = data.items.find((i) => i.id === bi.itemId);
+                      const cat = meta
+                        ? data.categories.find((c) => c.id === meta.categoryId)
+                        : undefined;
+                      return (
+                        <tr key={bi.itemId}>
+                          <td className="px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              {meta && (
+                                <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[#DDE3DC] bg-[#FBF9F4]">
+                                  <ItemMedia
+                                    src={meta.image}
+                                    alt={meta.name}
+                                    categoryId={meta.categoryId}
+                                    iconSize={18}
+                                  />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-semibold text-[#173E34]">
+                                  {meta?.name || bi.itemId}
+                                </div>
+                                <div className="text-[11.5px] text-[#5B6A62] flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  {cat && <span>{cat.name}</span>}
+                                  {cat && meta?.code && <span>·</span>}
+                                  {meta?.code && (
+                                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[#F3F5F2] border border-[#DDE3DC] text-[#173E34]">
+                                      {meta.code}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                            {bi.quantity} {meta ? UNIT_LABELS[meta.unit].plural : ''}
+                          </td>
+                          <td className="px-4 py-3 text-right text-[#5B6A62] tabular-nums whitespace-nowrap">
+                            {formatCurrency(bi.unitRateSnapshot)}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                            {formatCurrency(bi.lineTotalSnapshot)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-[#F7F9F5] border-t border-[#DDE3DC] text-[13px]">
+                    <tr>
+                      <td colSpan={3} className="px-4 py-2 text-[#5B6A62]">
+                        Item rental estimate ({booking.items.length} line{' '}
+                        {booking.items.length === 1 ? 'item' : 'items'})
+                      </td>
+                      <td className="px-4 py-2 text-right font-semibold text-[#173E34] tabular-nums">
+                        {formatCurrency(booking.subtotal)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={3} className="px-4 py-1.5 text-[12px] text-[#5B6A62]">
+                        Delivery / collection
+                      </td>
+                      <td className="px-4 py-1.5 text-right text-[12px] text-[#5B6A62] tabular-nums">
+                        {booking.deliveryFee > 0
+                          ? formatCurrency(booking.deliveryFee)
+                          : 'Confirmed separately by branch'}
+                      </td>
+                    </tr>
+                    <tr className="border-t border-[#DDE3DC]">
+                      <td colSpan={3} className="px-4 py-2.5 font-semibold text-[#173E34]">
+                        Estimated total
+                      </td>
+                      <td className="px-4 py-2.5 text-right text-[15px] font-semibold text-[#173E34] tabular-nums">
+                        {formatCurrency(booking.estimatedTotal)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* Timeline */}
+          <div>
+            <h4 className="text-[14px] font-semibold text-[#173E34] mb-2.5">
+              Status & audit timeline
+            </h4>
+            {booking.timeline.length === 0 ? (
+              <p className="text-[13px] text-[#5B6A62]">No status events recorded yet.</p>
+            ) : (
+              <ol className="space-y-3 border-l-2 border-[#DDE3DC] pl-4 ml-1.5">
+                {booking.timeline.map((ev) => (
+                  <li key={ev.id} className="relative">
+                    <span className="absolute -left-[21px] top-1.5 w-2.5 h-2.5 rounded-full bg-[#173E34]" />
+                    <div className="text-[13.5px] font-semibold text-[#173E34]">{ev.label}</div>
+                    <div className="text-[12px] text-[#5B6A62] tabular-nums">
+                      {ev.timestamp} · {ev.actor}
+                    </div>
+                    {ev.note && <p className="text-[12.5px] text-[#45544C] mt-0.5">{ev.note}</p>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        </div>
+
+        {/* Footer actions */}
+        <div className="print-hide px-5 sm:px-6 py-3.5 border-t border-[#DDE3DC] bg-[#FBF9F4] flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[13px] font-medium cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              Print slip
+            </button>
+            <button
+              type="button"
+              onClick={close}
+              className="px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#5B6A62] text-[13px] font-medium cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {booking.status === 'PENDING_APPROVAL' && (
+              <>
+                <button
+                  disabled={busyActionKey === `approve-${booking.id}`}
+                  onClick={onApprove}
+                  className="px-3.5 py-2 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Approve
+                </button>
+                <button
+                  onClick={onOpenReject}
+                  className="px-3.5 py-2 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-[13px] font-semibold cursor-pointer"
+                >
+                  Reject
+                </button>
+              </>
+            )}
+            {onTransition && booking.status === 'APPROVED' && (
+              <button
+                disabled={busyActionKey === `confirm-${booking.id}`}
+                onClick={() => onTransition('confirm', `Confirmed ${booking.bookingNumber}.`)}
+                className="px-3.5 py-2 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Confirm
+              </button>
+            )}
+            {onTransition && booking.status === 'CONFIRMED' && (
+              <button
+                disabled={busyActionKey === `handover-${booking.id}`}
+                onClick={() =>
+                  onTransition('handover', `Marked ${booking.bookingNumber} handed over.`)
+                }
+                className="px-3.5 py-2 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Hand over
+              </button>
+            )}
+            {onTransition && booking.status === 'IN_PROGRESS' && (
+              <button
+                disabled={busyActionKey === `return_initiate-${booking.id}`}
+                onClick={() =>
+                  onTransition('return_initiate', `Return initiated for ${booking.bookingNumber}.`)
+                }
+                className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Return due
+              </button>
+            )}
+            {onTransition &&
+              (booking.status === 'IN_PROGRESS' || booking.status === 'RETURN_PENDING') && (
+                <button
+                  disabled={busyActionKey === `complete-${booking.id}`}
+                  onClick={() =>
+                    onTransition(
+                      'complete',
+                      `Marked ${booking.bookingNumber} returned & completed.`
+                    )
+                  }
+                  className="px-3.5 py-2 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[13px] font-semibold cursor-pointer disabled:opacity-60"
+                >
+                  Mark returned
+                </button>
+              )}
+            {onCancel &&
+              ['APPROVED', 'CONFIRMED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
+                booking.status
+              ) && (
+                <button
+                  disabled={busyActionKey === `cancel-${booking.id}`}
+                  onClick={onCancel}
+                  className="px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white text-[#5B6A62] hover:border-rose-300 hover:text-rose-700 text-[13px] font-medium cursor-pointer disabled:opacity-60"
+                >
+                  Cancel
+                </button>
+              )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

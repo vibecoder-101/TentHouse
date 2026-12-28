@@ -656,6 +656,7 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
           <MyBookingsView
             bookings={bookings}
             items={items}
+            categories={categories}
             loading={opsLoading}
             error={opsError}
             requiresLookup={isPostgres && authRequired && !currentUser}

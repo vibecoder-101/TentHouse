@@ -110,6 +110,17 @@ async function cleanupE2E(tracker) {
       );
     }
 
+    if (tracker.restoreBookingCounters) {
+      await client.query(`DELETE FROM public.booking_counters`);
+      for (const row of tracker.restoreBookingCounters) {
+        await client.query(
+          `INSERT INTO public.booking_counters (location_code, year, last_number, updated_at)
+           VALUES ($1, $2, $3, $4::timestamptz)`,
+          [row.location_code, row.year, row.last_number, row.updated_at]
+        );
+      }
+    }
+
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -167,6 +178,12 @@ describe('api e2e: live Vite server with Auth, RBAC, REST lifecycle, and restart
     delete process.env.BUSINESS_DATA_DIR;
 
     const runId = randomUUID().replace(/-/g, '').slice(0, 6);
+    const initialCounters = (
+      await getPool().query(
+        `SELECT location_code, year, last_number, updated_at FROM public.booking_counters`
+      )
+    ).rows;
+
     const tracker = {
       runId,
       categoryIds: [],
@@ -177,6 +194,7 @@ describe('api e2e: live Vite server with Auth, RBAC, REST lifecycle, and restart
       staffUserIds: [],
       restoreProfile: undefined,
       restoreRevision: undefined,
+      restoreBookingCounters: initialCounters,
     };
 
     const saEmail = `test-sa-${runId}@mandap.example`;
@@ -417,6 +435,8 @@ describe('api e2e: live Vite server with Auth, RBAC, REST lifecycle, and restart
     tracker.bookingIds.push(bkRes.body.booking.id);
     const bkId = bkRes.body.booking.id;
     const bkNumber = bkRes.body.booking.bookingNumber;
+    assert.match(bkNumber, /^VJA-\d{4}-\d{4}$/);
+    assert.equal(bkNumber.includes('/'), false);
 
     // Public lookup by exact bookingNumber returns ONLY matching booking
     const lookupOk = await req(`/api/bookings?bookingNumber=${encodeURIComponent(bkNumber.toLowerCase())}`);

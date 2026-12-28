@@ -2217,10 +2217,22 @@ async function createBookingInDb(rawInput, idempotencyKeyHeader) {
         collectionFeeRate: 0
       });
       const bookingId = makeId("bk");
-      const prefix = String(profile.name || "MM").split(/\s+/).map((w) => w[0] ?? "").join("").replace(/[^a-zA-Z0-9]/g, "").toUpperCase() || "MM";
-      const year = (/* @__PURE__ */ new Date()).getUTCFullYear();
-      const suffix = randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
-      const bookingNumber = `${prefix}-${year}-${suffix}`;
+      const locCode = String(locRow.code || "MM").toUpperCase().replace(/[^A-Z0-9]/g, "") || "MM";
+      const istYear = Number(
+        new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: "Asia/Kolkata" }).format(
+          Date.now()
+        )
+      );
+      const counterRes = await client.query(
+        `INSERT INTO public.booking_counters (location_code, year, last_number, updated_at)
+         VALUES ($1, $2, 1, now())
+         ON CONFLICT (location_code, year)
+         DO UPDATE SET last_number = public.booking_counters.last_number + 1, updated_at = now()
+         RETURNING last_number`,
+        [locCode, istYear]
+      );
+      const seq = Number(counterRes.rows[0].last_number);
+      const bookingNumber = `${locCode}-${istYear}-${String(seq).padStart(4, "0")}`;
       const approvalDueAt = nowIstLabel(new Date(Date.now() + 864e5));
       const insertRes = await client.query(
         `INSERT INTO public.bookings (
