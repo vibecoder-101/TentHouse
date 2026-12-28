@@ -566,6 +566,28 @@ function Store({ data, onChange }: { data: Business; onChange: (data: Business) 
             reason || 'Cancelled by branch admin.'
           )
         }
+        onTransitionBooking={(id, action, reason) => {
+          const map: Record<string, { status: Booking['status']; label: string; audit: string }> = {
+            confirm: { status: 'CONFIRMED', label: 'Booking confirmed', audit: 'BOOKING_CONFIRMED' },
+            handover: { status: 'IN_PROGRESS', label: 'Items handed over', audit: 'BOOKING_HANDED_OVER' },
+            return_initiate: { status: 'RETURN_PENDING', label: 'Return initiated', audit: 'RETURN_INITIATED' },
+            complete: { status: 'COMPLETED', label: 'Returned and inspected', audit: 'BOOKING_COMPLETED' },
+          };
+          const meta = map[action] || {
+            status: 'CONFIRMED',
+            label: `Booking ${action}`,
+            audit: 'BOOKING_UPDATED',
+          };
+          return runTransition(
+            id,
+            action,
+            meta.status,
+            meta.label,
+            currentUser?.name || 'Staff',
+            meta.audit,
+            reason
+          );
+        }}
         onAdjustInventory={handleAdjustInventory}
         onTransferInventory={handleTransferInventory}
         onCreateMaintenance={handleCreateMaintenance}

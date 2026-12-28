@@ -1404,7 +1404,7 @@ export async function createBookingInDb(
         );
       }
 
-      // Compute authoritative server-side pricing from DB rates + profile fees.
+      // Compute authoritative server-side pricing strictly from DB item rates (delivery/collection settled separately by branch).
       const pricing = calculateBookingPricing({
         rentalMode: input.rentalMode,
         durationUnits: win.durationUnits,
@@ -1420,8 +1420,8 @@ export async function createBookingInDb(
         }),
         outboundMethod: input.outboundMethod,
         returnMethod: input.returnMethod,
-        deliveryFeeRate: Number(profile.deliveryFee ?? 0),
-        collectionFeeRate: Number(profile.collectionFee ?? 0),
+        deliveryFeeRate: 0,
+        collectionFeeRate: 0,
       });
 
       const bookingId = makeId('bk');
@@ -1722,8 +1722,8 @@ export async function transitionBookingInDb(
         }),
         outboundMethod: String(row.outbound_method) as OutboundMethod,
         returnMethod: String(row.return_method) as ReturnMethod,
-        deliveryFeeRate: Number(profile.deliveryFee ?? 0),
-        collectionFeeRate: Number(profile.collectionFee ?? 0),
+        deliveryFeeRate: 0,
+        collectionFeeRate: 0,
       });
 
       await client.query(`DELETE FROM public.booking_items WHERE booking_id = $1`, [bookingId]);

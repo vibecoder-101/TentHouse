@@ -34,6 +34,17 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Remove native spinner arrows so values are typed cleanly without accidental scrolling. */
+  input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
 }
 
 :root { --display: "Figtree Variable", ui-sans-serif, system-ui, sans-serif; }

@@ -33,10 +33,10 @@ const DEFAULT_PROFILE = {
   footer:
     'Chairs, tables, shamianas, cooking vessels and lighting for family functions, meetings, school programmes and community events.',
   deliveryNote: 'Collect your rentals at the branch or request delivery to your venue.',
-  estimateNote: 'Demo prices. Your branch will confirm the final amount.',
+  estimateNote: 'Item rental estimate only. Delivery and collection charges (if needed) are confirmed separately by the branch based on distance.',
   approvalNote: 'All bookings require branch approval prior to confirmation.',
-  deliveryFee: 700,
-  collectionFee: 500,
+  deliveryFee: 0,
+  collectionFee: 0,
   steps: [
     { title: 'Choose your branch and dates', body: 'Rent by the day or by the hour. Full-day rentals include the end date.' },
     { title: 'Build your rental list', body: 'Add the quantities you need and check the estimate for your dates.' },

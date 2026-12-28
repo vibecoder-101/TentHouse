@@ -2213,8 +2213,8 @@ async function createBookingInDb(rawInput, idempotencyKeyHeader) {
         }),
         outboundMethod: input.outboundMethod,
         returnMethod: input.returnMethod,
-        deliveryFeeRate: Number(profile.deliveryFee ?? 0),
-        collectionFeeRate: Number(profile.collectionFee ?? 0)
+        deliveryFeeRate: 0,
+        collectionFeeRate: 0
       });
       const bookingId = makeId("bk");
       const prefix = String(profile.name || "MM").split(/\s+/).map((w) => w[0] ?? "").join("").replace(/[^a-zA-Z0-9]/g, "").toUpperCase() || "MM";
@@ -2478,8 +2478,8 @@ async function transitionBookingInDb(bookingId, rawInput) {
         }),
         outboundMethod: String(row.outbound_method),
         returnMethod: String(row.return_method),
-        deliveryFeeRate: Number(profile.deliveryFee ?? 0),
-        collectionFeeRate: Number(profile.collectionFee ?? 0)
+        deliveryFeeRate: 0,
+        collectionFeeRate: 0
       });
       await client.query(`DELETE FROM public.booking_items WHERE booking_id = $1`, [bookingId]);
       for (const line of pricing.items) {

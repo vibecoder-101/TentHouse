@@ -884,8 +884,8 @@ describe('postgres integration: concurrency, idempotency, lifecycle, maintenance
     });
     tracker.itemIds.push(item.id);
 
-    const manage = await getManageBusinessFromDb();
-    const expectedFee = manage.profile.deliveryFee + manage.profile.collectionFee;
+    // Online booking pricing strictly counts item rentals (delivery/collection settled separately by branch).
+    const expectedFee = 0;
 
     const bk = await createBookingInDb({
       locationId: 'loc-vja',

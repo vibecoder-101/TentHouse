@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowLeftRight,
+  BellRing,
   Boxes,
   CalendarDays,
   CheckCircle2,
@@ -47,6 +48,7 @@ import {
 } from '../types';
 import {
   ApiError,
+  BookingTransitionAction,
   businessDate,
   Business,
   BusinessContext,
@@ -63,6 +65,7 @@ import {
 } from '../business';
 import { WebsiteEditor, RecordEditor, EditorTarget } from './BusinessEditors';
 import { computeItemAvailability, formatCurrency, UNIT_LABELS } from '../utils/availability';
+import { getBookingReturnAlert, ReturnAlertInfo } from '../utils/returnAlerts';
 import { Logo } from './Logo';
 import { StatusBadge } from './StatusBadge';
 import { ItemMedia } from './ItemMedia';
@@ -89,6 +92,11 @@ interface AdminPortalViewProps {
   onApprove: (bookingId: string) => Promise<void> | void;
   onReject: (bookingId: string, reason: string) => Promise<void> | void;
   onCancel?: (bookingId: string, reason?: string) => Promise<void> | void;
+  onTransitionBooking?: (
+    bookingId: string,
+    action: BookingTransitionAction,
+    reason?: string
+  ) => Promise<void> | void;
   onAdjustInventory?: (
     payload: InventoryAdjustPayload
   ) => Promise<{ updatedRows?: LocationInventoryRecord[]; revision?: number } | void>;
@@ -400,6 +408,7 @@ function Portal({
   onApprove,
   onReject,
   onCancel,
+  onTransitionBooking,
   onAdjustInventory,
   onTransferInventory,
   onCreateMaintenance,
@@ -464,7 +473,7 @@ function Portal({
   const [catalogSearch, setCatalogSearch] = useState('');
   const [inventoryCategoryFilter, setInventoryCategoryFilter] = useState<string>('ALL');
   const [inventorySearch, setInventorySearch] = useState('');
-  const [bookingStatusFilter, setBookingStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'ACTIVE' | 'AWAITING_CUSTOMER_ACCEPTANCE' | 'COMPLETED' | 'CLOSED'>('ALL');
+  const [bookingStatusFilter, setBookingStatusFilter] = useState<'ALL' | 'PENDING_APPROVAL' | 'RETURNS_DUE' | 'ACTIVE' | 'AWAITING_CUSTOMER_ACCEPTANCE' | 'COMPLETED' | 'CLOSED'>('ALL');
   const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
   const [maintStatusFilter, setMaintStatusFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
   const [auditActionFilter, setAuditActionFilter] = useState<string>('ALL');
@@ -560,14 +569,40 @@ function Portal({
     [bookings, locationFilter, searchQuery]
   );
 
+  const returnAlertByBookingId = useMemo(() => {
+    const map = new Map<string, ReturnAlertInfo>();
+    const nowMs = Date.now();
+    for (const b of scopedBookings) {
+      const alert = getBookingReturnAlert(b, nowMs, 2);
+      if (alert) map.set(b.id, alert);
+    }
+    return map;
+  }, [scopedBookings]);
+
+  const returnAlertsList = useMemo(() => {
+    return scopedBookings
+      .map((booking) => {
+        const alert = returnAlertByBookingId.get(booking.id);
+        return alert ? { booking, alert } : null;
+      })
+      .filter((entry): entry is { booking: Booking; alert: ReturnAlertInfo } => entry !== null)
+      .sort((a, b) => a.alert.sortRank - b.alert.sortRank || a.alert.diffDays - b.alert.diffDays);
+  }, [scopedBookings, returnAlertByBookingId]);
+
+  const overdueReturnsCount = useMemo(
+    () => returnAlertsList.filter((e) => e.alert.severity === 'OVERDUE').length,
+    [returnAlertsList]
+  );
+
   const filteredBookings = useMemo(() => {
     return scopedBookings.filter((b) => {
       if (bookingStatusFilter === 'ALL') return true;
+      if (bookingStatusFilter === 'RETURNS_DUE') return returnAlertByBookingId.has(b.id);
       if (bookingStatusFilter === 'ACTIVE') return ['APPROVED', 'CONFIRMED', 'IN_PROGRESS', 'RETURN_PENDING'].includes(b.status);
       if (bookingStatusFilter === 'CLOSED') return ['REJECTED', 'CANCELLED', 'EXPIRED'].includes(b.status);
       return b.status === (bookingStatusFilter as BookingStatus);
     });
-  }, [scopedBookings, bookingStatusFilter]);
+  }, [scopedBookings, bookingStatusFilter, returnAlertByBookingId]);
 
   const scopedInventory = useMemo(() => {
     const q = inventorySearch.trim().toLowerCase();
@@ -656,7 +691,7 @@ function Portal({
     ...(isSuperAdmin ? [{ id: 'website' as AdminTab, label: 'Website', icon: PanelsTopLeft }] : []),
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'catalog', label: 'Catalog & Items', icon: PackagePlus, badge: items.filter((i) => i.active).length },
-    { id: 'bookings', label: 'Bookings', icon: ClipboardList, badge: pendingApprovals.length },
+    { id: 'bookings', label: 'Bookings', icon: ClipboardList, badge: pendingApprovals.length + returnAlertsList.length },
     { id: 'calendar', label: 'Availability Calendar', icon: CalendarDays },
     { id: 'inventory', label: 'Branch Stock', icon: Boxes },
     { id: 'maintenance', label: 'Maintenance', icon: Wrench, badge: openMaintCount },
@@ -1384,7 +1419,7 @@ function Portal({
           {/* DASHBOARD */}
           {tab === 'dashboard' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 {[
                   {
                     label: 'Active Rental Items',
@@ -1399,6 +1434,19 @@ function Portal({
                     sub: locationFilter === 'ALL' ? 'Across all branches' : `At ${activeLocName}`,
                     icon: Clock,
                     accent: 'text-amber-700 bg-amber-50 border-amber-200',
+                  },
+                  {
+                    label: 'Returns Due / Overdue',
+                    val: returnAlertsList.length,
+                    sub:
+                      overdueReturnsCount > 0
+                        ? `${overdueReturnsCount} overdue`
+                        : 'Next 2 days window',
+                    icon: BellRing,
+                    accent:
+                      overdueReturnsCount > 0
+                        ? 'text-rose-700 bg-rose-50 border-rose-200'
+                        : 'text-amber-700 bg-amber-50 border-amber-200',
                   },
                   {
                     label: 'Active / Confirmed',
@@ -1431,6 +1479,159 @@ function Portal({
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Return Date Alerts Panel */}
+              <div
+                data-testid="return-alerts-panel"
+                className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden"
+              >
+                <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[16px] font-semibold text-[#173E34] flex items-center gap-2">
+                      <BellRing className="w-4 h-4 text-amber-700" />
+                      Upcoming &amp; Overdue Returns
+                    </h2>
+                    <p className="text-[13px] text-[#5B6A62]">
+                      Active bookings due within 2 days or past return date ({activeLocName}).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-[12px] font-semibold px-2.5 py-1 rounded-full border tabular-nums ${
+                        overdueReturnsCount > 0
+                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                          : returnAlertsList.length > 0
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {returnAlertsList.length}{' '}
+                      {returnAlertsList.length === 1 ? 'alert' : 'alerts'}
+                    </span>
+                    {returnAlertsList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBookingStatusFilter('RETURNS_DUE');
+                          setTab('bookings');
+                        }}
+                        className="text-[12px] font-semibold text-[#173E34] underline cursor-pointer"
+                      >
+                        View all
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {returnAlertsList.length === 0 ? (
+                  <div className="p-6 text-center text-[13px] text-[#5B6A62]">
+                    No returns due in the next 2 days for {activeLocName}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
+                        <tr>
+                          <th className="text-left px-5 py-2.5 font-semibold">Booking #</th>
+                          <th className="text-left px-4 py-2.5 font-semibold">Customer</th>
+                          <th className="text-left px-4 py-2.5 font-semibold">Return Date</th>
+                          <th className="text-left px-4 py-2.5 font-semibold">Alert</th>
+                          <th className="text-left px-4 py-2.5 font-semibold">Status</th>
+                          <th className="text-right px-5 py-2.5 font-semibold">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#EDF1EB]">
+                        {returnAlertsList.map(({ booking: bk, alert }) => (
+                          <tr
+                            key={bk.id}
+                            data-testid={`return-alert-row-${bk.bookingNumber}`}
+                            className={
+                              alert.severity === 'OVERDUE'
+                                ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                                : 'bg-amber-50/25 hover:bg-amber-50/50'
+                            }
+                          >
+                            <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums">
+                              {bk.bookingNumber}
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="font-medium text-[#173E34]">{bk.customerName}</div>
+                              <div className="text-[11px] text-[#5B6A62]">{bk.customerPhone}</div>
+                            </td>
+                            <td className="px-4 py-3 tabular-nums whitespace-nowrap">
+                              {bk.displayTo}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                  alert.severity === 'OVERDUE'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                    : alert.severity === 'DUE_TODAY'
+                                    ? 'bg-orange-100 text-orange-800 border-orange-200'
+                                    : 'bg-amber-100 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                <BellRing className="w-3 h-3" />
+                                {alert.label}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <StatusBadge status={bk.status} />
+                            </td>
+                            <td className="px-5 py-3 text-right whitespace-nowrap">
+                              {onTransitionBooking &&
+                                (bk.status === 'IN_PROGRESS' || bk.status === 'RETURN_PENDING') && (
+                                  <button
+                                    disabled={busyActionKey === `complete-${bk.id}`}
+                                    onClick={() =>
+                                      runBookingAction(
+                                        `complete-${bk.id}`,
+                                        () => onTransitionBooking(bk.id, 'complete'),
+                                        `Marked ${bk.bookingNumber} returned & completed.`
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
+                                  >
+                                    Mark returned
+                                  </button>
+                                )}
+                              {onTransitionBooking && bk.status === 'CONFIRMED' && (
+                                <button
+                                  disabled={busyActionKey === `handover-${bk.id}`}
+                                  onClick={() =>
+                                    runBookingAction(
+                                      `handover-${bk.id}`,
+                                      () => onTransitionBooking(bk.id, 'handover'),
+                                      `Marked ${bk.bookingNumber} handed over.`
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                                >
+                                  Hand over
+                                </button>
+                              )}
+                              {onTransitionBooking && bk.status === 'APPROVED' && (
+                                <button
+                                  disabled={busyActionKey === `confirm-${bk.id}`}
+                                  onClick={() =>
+                                    runBookingAction(
+                                      `confirm-${bk.id}`,
+                                      () => onTransitionBooking(bk.id, 'confirm'),
+                                      `Confirmed ${bk.bookingNumber}.`
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                                >
+                                  Confirm
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
@@ -1549,6 +1750,7 @@ function Portal({
                     [
                       ['ALL', 'All'],
                       ['PENDING_APPROVAL', 'Awaiting approval'],
+                      ['RETURNS_DUE', `Returns due (${returnAlertsList.length})`],
                       ['AWAITING_CUSTOMER_ACCEPTANCE', 'Action required'],
                       ['ACTIVE', 'Approved / Active'],
                       ['COMPLETED', 'Completed'],
@@ -1618,7 +1820,24 @@ function Portal({
                                 {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
                               </td>
                               <td className="px-4 py-3 tabular-nums text-[#5B6A62] whitespace-nowrap">
-                                {bk.displayFrom} → {bk.displayTo}
+                                <div>{bk.displayFrom} → {bk.displayTo}</div>
+                                {returnAlertByBookingId.has(bk.id) && (() => {
+                                  const alert = returnAlertByBookingId.get(bk.id)!;
+                                  return (
+                                    <span
+                                      className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                        alert.severity === 'OVERDUE'
+                                          ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                          : alert.severity === 'DUE_TODAY'
+                                          ? 'bg-orange-100 text-orange-800 border-orange-200'
+                                          : 'bg-amber-100 text-amber-800 border-amber-200'
+                                      }`}
+                                    >
+                                      <BellRing className="w-3 h-3" />
+                                      {alert.label}
+                                    </span>
+                                  );
+                                })()}
                               </td>
                               <td className="px-4 py-3">
                                 <StatusBadge status={bk.status} />
@@ -1655,6 +1874,67 @@ function Portal({
                                     </button>
                                   </>
                                 )}
+                                {onTransitionBooking && bk.status === 'APPROVED' && (
+                                  <button
+                                    disabled={busyActionKey === `confirm-${bk.id}`}
+                                    onClick={() =>
+                                      runBookingAction(
+                                        `confirm-${bk.id}`,
+                                        () => onTransitionBooking(bk.id, 'confirm'),
+                                        `Confirmed ${bk.bookingNumber}.`
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                                  >
+                                    Confirm
+                                  </button>
+                                )}
+                                {onTransitionBooking && bk.status === 'CONFIRMED' && (
+                                  <button
+                                    disabled={busyActionKey === `handover-${bk.id}`}
+                                    onClick={() =>
+                                      runBookingAction(
+                                        `handover-${bk.id}`,
+                                        () => onTransitionBooking(bk.id, 'handover'),
+                                        `Marked ${bk.bookingNumber} handed over.`
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[12px] font-semibold disabled:opacity-60"
+                                  >
+                                    Hand over
+                                  </button>
+                                )}
+                                {onTransitionBooking && bk.status === 'IN_PROGRESS' && (
+                                  <button
+                                    disabled={busyActionKey === `return-${bk.id}`}
+                                    onClick={() =>
+                                      runBookingAction(
+                                        `return-${bk.id}`,
+                                        () => onTransitionBooking(bk.id, 'return_initiate'),
+                                        `Return initiated for ${bk.bookingNumber}.`
+                                      )
+                                    }
+                                    className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 text-[12px] font-semibold disabled:opacity-60"
+                                  >
+                                    Return due
+                                  </button>
+                                )}
+                                {onTransitionBooking &&
+                                  (bk.status === 'IN_PROGRESS' || bk.status === 'RETURN_PENDING') && (
+                                    <button
+                                      disabled={busyActionKey === `complete-${bk.id}`}
+                                      onClick={() =>
+                                        runBookingAction(
+                                          `complete-${bk.id}`,
+                                          () => onTransitionBooking(bk.id, 'complete'),
+                                          `Marked ${bk.bookingNumber} returned & completed.`
+                                        )
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
+                                    >
+                                      Mark returned
+                                    </button>
+                                  )}
                                 {onCancel &&
                                   ['APPROVED', 'CONFIRMED', 'AWAITING_CUSTOMER_ACCEPTANCE'].includes(
                                     bk.status

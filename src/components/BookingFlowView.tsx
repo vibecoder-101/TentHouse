@@ -254,10 +254,8 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
 
   const hasInsufficientStock = selectedItems.some((entry) => entry.qty > entry.avail);
   const subtotal = selectedItems.reduce((sum, entry) => sum + entry.lineTotal, 0);
-  const deliveryFee =
-    (outboundMethod === 'DELIVERY' ? profile.deliveryFee : 0) +
-    (returnMethod === 'SHOP_COLLECTION' ? profile.collectionFee : 0);
-  const estimatedTotal = subtotal + deliveryFee;
+  const deliveryFee = 0;
+  const estimatedTotal = subtotal;
 
   const getStepSize = (unit: RentalItem['unit']) =>
     unit === 'sqft' ? 100 : unit === 'pcs' ? 5 : 1;
@@ -1007,16 +1005,16 @@ export const BookingFlowView: React.FC<BookingFlowViewProps> = ({
                   </div>
                 ))
               )}
-              {deliveryFee > 0 && selectedItems.length > 0 && (
-                <div className="flex justify-between text-[#5B6A62] pt-2 border-t border-[#F3EFE9]">
-                  <span>Estimated transport fee</span>
-                  <span className="font-semibold text-[#173E34] tabular-nums">
-                    {formatCurrency(deliveryFee)}
+              {(outboundMethod === 'DELIVERY' || returnMethod === 'SHOP_COLLECTION') && selectedItems.length > 0 && (
+                <div className="flex justify-between gap-3 text-[#5B6A62] pt-2 border-t border-[#F3EFE9] text-[13px]">
+                  <span>Delivery / collection</span>
+                  <span className="font-medium text-[#173E34] text-right">
+                    Confirmed by branch
                   </span>
                 </div>
               )}
               <div className="flex justify-between pt-3 border-t border-[#EAE5DC] text-[16px]">
-                <span className="font-semibold text-[#173E34]">Estimated total</span>
+                <span className="font-semibold text-[#173E34]">Item rental estimate</span>
                 <span className="font-semibold text-[#173E34] tabular-nums">
                   {formatCurrency(selectedItems.length > 0 ? estimatedTotal : 0)}
                 </span>

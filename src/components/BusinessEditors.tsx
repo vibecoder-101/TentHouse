@@ -144,9 +144,10 @@ export function WebsiteEditor({ profile: p, change }: { profile: Profile; change
       {field('aboutTitle', 'Page heading')}{field('aboutBody', 'Our story', 'textarea')}
       <Photo label="About photo" value={p.aboutPhoto} change={aboutPhoto => update({aboutPhoto})}/>
     </Panel>
-    <Panel title="Delivery fees & booking notes">
-      <Amount label="Venue delivery (₹)" value={p.deliveryFee} change={deliveryFee => update({deliveryFee})}/>
-      <Amount label="Extra for collection after delivery (₹)" value={p.collectionFee} change={collectionFee => update({collectionFee})}/>
+    <Panel title="Booking notes & policy">
+      <div className="col-span-full rounded-xl bg-[#F7F9F5] border border-[#DDE3DC] px-4 py-3 text-[13px] text-[#45544C]">
+        Online estimates count item rentals only. Any delivery or collection charge is confirmed separately by the branch based on distance.
+      </div>
       {field('estimateNote', 'Estimate note', 'textarea')}{field('approvalNote', 'Approval policy', 'textarea')}
     </Panel>
     <Panel title="How it works">
