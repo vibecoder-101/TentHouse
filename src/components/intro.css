@@ -1,0 +1,59 @@
+.intro { position: fixed; inset: 0; z-index: 100; overflow: hidden; display: grid; place-items: center; }
+.intro.leave { pointer-events: none; }
+html[data-intro] .customer-site > header .brand { visibility: hidden; }
+
+.intro-drape { position: absolute; inset-block: 0; width: calc(50% + 1px); overflow: hidden; will-change: transform; }
+.intro-left { left: 0; border-right: 3px solid transparent; background: radial-gradient(75vmax 75vmax at 100% 48%, #1f4f41, #12352b 72%) border-box; }
+.intro-right { right: 0; border-left: 3px solid transparent; background: radial-gradient(75vmax 75vmax at 0% 48%, #1f4f41, #12352b 72%) border-box; }
+/* Pleats and a brass hem appear only as the drapes are drawn back. */
+.intro-drape::after {
+  content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 320ms;
+  background: repeating-linear-gradient(90deg, #0000 0, #00000026 34px, #ffffff0a 62px, #0000 96px);
+}
+.leave .intro-drape { border-color: #d9a04e; transition: border-color 200ms; }
+.leave .intro-drape::after { opacity: 1; }
+
+.intro .brand { position: relative; font-size: clamp(34px, 5.2vw, 68px); transform-origin: 0 0; will-change: transform; visibility: hidden; }
+.intro.play .brand { visibility: visible; }
+.intro .brand-words { clip-path: inset(-20% -10% -20% 0); }
+.intro :is(.structure, .accent, .brand-text) { transition: fill 160ms 650ms, color 160ms 650ms; }
+.intro .brand-text { color: var(--mark); }
+.intro.leave .brand { --mark: #173e34; --accent: #bd843f; }
+
+.brand-mark > svg.petals { position: absolute; left: 50%; top: 52%; width: 5.1em; height: 5.1em; max-width: none; margin: -2.55em 0 0 -2.55em; overflow: visible; }
+.petals path { fill: #e39a3b; }
+.petals g:nth-child(even) path { fill: #f2cf92; }
+
+.intro { --out: cubic-bezier(.16,1,.3,1); --spring: cubic-bezier(.3,1.5,.5,1); }
+.intro .brand-mark :is(path, circle, img) { transform-box: fill-box; }
+.play .brand { animation: intro-centre 700ms cubic-bezier(.65,0,.15,1) 1480ms backwards; }
+.play .m-base { transform-origin: center; animation: intro-widen 420ms var(--out) backwards; }
+.play .m-post { transform-origin: bottom; animation: intro-raise 420ms var(--out) 170ms backwards; }
+.play .m-post + .m-post { animation-delay: 230ms; }
+.play .m-canopy { transform-origin: 50% 0; animation: intro-canopy 560ms var(--spring) 360ms backwards; }
+.play .m-drape { transform-origin: top; animation: intro-raise 440ms var(--out) 600ms backwards; }
+.play .m-finial { transform-origin: center; animation: intro-pop 420ms var(--spring) 700ms backwards; }
+.play .brand-mark > img { transform-origin: center; animation: intro-pop 640ms var(--spring) 160ms backwards; }
+.play .petals { animation: intro-turn 900ms var(--out) 640ms backwards; }
+.play .petals path {
+  transform-origin: bottom;
+  animation:
+    intro-petal-in 520ms var(--spring) calc(680ms + var(--i) * 15ms) backwards,
+    intro-petal-out 280ms cubic-bezier(.5,0,.9,.5) calc(1330ms + var(--i) * 6ms) forwards;
+}
+.play .brand-text { animation: intro-slide 700ms cubic-bezier(.2,.8,.2,1) 1620ms backwards; }
+.play .brand-tag { animation: intro-tag 420ms var(--out) 1900ms backwards; }
+
+@keyframes intro-centre { from { translate: var(--centre); scale: var(--solo); } }
+@keyframes intro-widen { from { transform: scaleX(0); } }
+@keyframes intro-raise { from { transform: scaleY(0); } }
+@keyframes intro-canopy { from { opacity: 0; transform: translateY(-26%) scale(.35, .5); } 40% { opacity: 1; } }
+@keyframes intro-pop { from { transform: scale(0); } }
+@keyframes intro-turn { from { transform: rotate(-38deg); } }
+@keyframes intro-petal-in { from { transform: translateY(46px) scale(0); } }
+@keyframes intro-petal-out { to { transform: translateY(-16px) scale(0); } }
+@keyframes intro-slide { from { transform: translateX(-104%); } }
+@keyframes intro-tag { from { opacity: 0; transform: translateY(8px); } }
+
+.boot { padding: 40px; text-align: center; animation: boot-in 300ms 700ms backwards; }
+@keyframes boot-in { from { opacity: 0; } }

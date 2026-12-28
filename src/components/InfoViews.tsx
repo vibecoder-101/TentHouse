@@ -27,15 +27,12 @@ export const LocationsView: React.FC<LocationsViewProps> = ({
 }) => {
   const { profile, locations: LOCATIONS } = useBusiness();
   return (
-  <div className="w-full px-6 sm:px-10 lg:px-14 xl:px-16 2xl:px-24 py-12 space-y-10">
+  <div className="frame py-12 space-y-10">
     <div>
-      <p className="text-[11.5px] font-semibold tracking-[0.2em] uppercase text-[#5B6877] mb-1.5">
-        Independent Warehouses
-      </p>
-      <h1 className="text-[32px] sm:text-[38px] font-bold tracking-tight text-[#173E34]">
+      <h1 className="text-[34px] sm:text-[46px] font-semibold tracking-tight text-[#173E34]">
         Our rental locations
       </h1>
-      <p className="mt-2 text-[15.5px] text-[#5B6877] max-w-2xl">
+      <p className="mt-2 text-[16px] text-[#5B6A62] max-w-2xl">
         Choose a branch to see its rental stock and check availability for your dates.
       </p>
     </div>
@@ -53,40 +50,44 @@ export const LocationsView: React.FC<LocationsViewProps> = ({
           >
             <div>
               <div className="flex items-center justify-between mb-4">
-                <span className="px-3 py-1 rounded-full bg-[#356B55]/10 text-[#356B55] text-[12px] font-semibold uppercase tracking-wider">
-                  {loc.code} · {loc.badge}
+                <span className="px-3 py-1 rounded-full bg-[#356B55]/10 text-[#356B55] text-[12px] font-semibold ">
+                  {loc.badge}
                 </span>
-                <span className="text-[12.5px] font-semibold text-[#1F7A52] flex items-center gap-1.5">
+                <span className="text-[13px] font-semibold text-[#1F7A52] flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-[#1F7A52]" />
                   {hasStock ? 'Active' : 'Setup'}
                 </span>
               </div>
-              <h2 className="text-[24px] font-bold text-[#173E34]">{loc.name}</h2>
-              <div className="mt-4 space-y-2.5 text-[13.5px] text-[#4A5568]">
+              <h2 className="text-[24px] font-semibold text-[#173E34]">{loc.name}</h2>
+              <div className="mt-4 space-y-2.5 text-[14px] text-[#45544C]">
                 <p className="flex items-start gap-2.5">
-                  <MapPin className="w-4 h-4 text-[#5B6877] shrink-0 mt-0.5" />
+                  <MapPin className="w-4 h-4 text-[#5B6A62] shrink-0 mt-0.5" />
                   {loc.address}
                 </p>
                 <p className="flex items-center gap-2.5">
-                  <Clock className="w-4 h-4 text-[#5B6877] shrink-0" />
-                  {loc.hours} &middot; {[loc.supportsPickup && 'Pickup', loc.supportsDelivery && 'Delivery'].filter(Boolean).join(' & ')}
+                  <Clock className="w-4 h-4 text-[#5B6A62] shrink-0" />
+                  {loc.hours}
                 </p>
                 <p className="flex items-center gap-2.5">
-                  <Phone className="w-4 h-4 text-[#5B6877] shrink-0" />
+                  <Truck className="w-4 h-4 text-[#5B6A62] shrink-0" />
+                  {[loc.supportsPickup && 'Pickup', loc.supportsDelivery && 'delivery'].filter(Boolean).join(' and ').replace(/^d/, 'D')}
+                </p>
+                <p className="flex items-center gap-2.5">
+                  <Phone className="w-4 h-4 text-[#5B6A62] shrink-0" />
                   <a href={'tel:' + loc.phone}>{loc.phone}</a>
                 </p>
                 <p className="flex items-center gap-2.5">
-                  <Mail className="w-4 h-4 text-[#5B6877] shrink-0" />
+                  <Mail className="w-4 h-4 text-[#5B6A62] shrink-0" />
                   <a href={'mailto:' + loc.email}>{loc.email}</a>
                 </p>
               </div>
               <div className="mt-5 pt-4 border-t border-[#F3EFE9] flex items-center justify-between text-[13px]">
-                <span className="text-[#5B6877]">Active Categories</span>
-                <span className="font-bold text-[#173E34] tabular-nums">{activeCatsCount}</span>
+                <span className="text-[#5B6A62]">Rental categories</span>
+                <span className="font-semibold text-[#173E34] tabular-nums">{activeCatsCount}</span>
               </div>
               <div className="mt-2 flex items-center justify-between text-[13px]">
-                <span className="text-[#5B6877]">Available Catalog Items</span>
-                <span className="font-bold text-[#173E34] tabular-nums">{activeItemsCount}</span>
+                <span className="text-[#5B6A62]">Items in stock</span>
+                <span className="font-semibold text-[#173E34] tabular-nums">{activeItemsCount}</span>
               </div>
             </div>
 
@@ -94,7 +95,7 @@ export const LocationsView: React.FC<LocationsViewProps> = ({
               onClick={() => onSelectLocation(loc.id)}
               className="mt-6 w-full h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#173E34] hover:bg-[#235945] text-white text-[14px] font-semibold cursor-pointer"
             >
-              Browse {loc.name} Stock
+              Browse {loc.name} stock
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -110,45 +111,41 @@ export const HowItWorksView: React.FC<{ onBookNow: () => void }> = ({ onBookNow 
   return (
   <div className="w-full max-w-[1280px] mx-auto px-6 sm:px-10 lg:px-14 py-14 space-y-12">
     <div className="text-center">
-      <p className="text-[11.5px] font-semibold tracking-[0.2em] uppercase text-[#5B6877] mb-2">
-        Reliable Process
-      </p>
-      <h1 className="text-[32px] sm:text-[40px] font-bold tracking-tight text-[#173E34]">
-        How {profile.name} Works
+      <h1 className="text-[34px] sm:text-[46px] font-semibold tracking-tight text-[#173E34]">
+        How {profile.name} works
       </h1>
-      <p className="mt-3 text-[16px] text-[#5B6877] max-w-xl mx-auto">
+      <p className="mt-3 text-[16px] text-[#5B6A62] max-w-xl mx-auto">
         {profile.approvalNote}
       </p>
     </div>
 
-    <div className="space-y-4">
+    <ol className="max-w-[760px] mx-auto">
       {profile.steps.map((step, index) => {
         const Icon = [MapPin, CheckCircle2, Truck, ShieldCheck][index] || CheckCircle2;
+        const last = index === profile.steps.length - 1;
         return (
-        <div
-          data-reveal="page" key={index}
-          className="bg-white rounded-2xl border border-[#EAE5DC] p-6 flex items-start gap-5"
-        >
-          <div className="w-12 h-12 rounded-2xl bg-[#FBF9F4] border border-[#EAE5DC] flex items-center justify-center shrink-0 text-[#173E34]">
-            <Icon className="w-6 h-6" />
-          </div>
-          <div>
-            <span className="text-[11.5px] font-bold tracking-widest text-[#356B55] uppercase">
-              Step {index + 1}
-            </span>
-            <h2 className="text-[19px] font-bold text-[#173E34] mt-0.5">{step.title}</h2>
-            <p className="text-[14.5px] text-[#5B6877] mt-1.5 leading-relaxed">{step.body}</p>
-          </div>
-        </div>
-      ); })}
-    </div>
+          <li data-reveal="page" key={index} className="flex gap-5 sm:gap-8">
+            <div className="flex flex-col items-center">
+              <span className="size-14 rounded-full bg-[#173E34] text-[#FFE2AB] grid place-items-center shrink-0">
+                <Icon className="w-6 h-6" />
+              </span>
+              {!last && <span className="w-0.5 flex-1 bg-[#173E34]/15 my-2" />}
+            </div>
+            <div className={last ? 'pt-2' : 'pt-2 pb-12'}>
+              <h2 className="text-[21px] sm:text-[23px] font-semibold text-[#173E34]">{index + 1}. {step.title}</h2>
+              <p className="text-[16px] sm:text-[17px] text-[#45544C] mt-2 leading-relaxed max-w-[56ch]">{step.body}</p>
+            </div>
+          </li>
+        );
+      })}
+    </ol>
 
     <div className="text-center">
       <button
         onClick={onBookNow}
         className="inline-flex items-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-7 py-3.5 text-[15px] font-semibold cursor-pointer shadow-sm"
       >
-        Start a Rental Request
+        Start a rental request
         <ArrowRight className="w-4 h-4" />
       </button>
     </div>
@@ -163,29 +160,26 @@ export const AboutView: React.FC<{ onBookNow: () => void; categoryCount: number;
 }) => {
   const { profile, locations: LOCATIONS } = useBusiness();
   return (
-  <div className="w-full px-6 sm:px-10 lg:px-14 xl:px-16 2xl:px-24 py-14 space-y-12">
+  <div className="frame py-14 space-y-12">
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
       <div>
-        <p className="text-[11.5px] font-semibold tracking-[0.2em] uppercase text-[#5B6877] mb-2">
-          About {profile.name}
-        </p>
-        <h1 className="text-[32px] sm:text-[38px] font-bold tracking-tight text-[#173E34] leading-tight">
+        <h1 className="text-[34px] sm:text-[46px] font-semibold tracking-tight text-[#173E34] leading-tight">
           {profile.aboutTitle}
         </h1>
-        <p className="mt-4 text-[15.5px] leading-relaxed text-[#4A5568]">
+        <p className="mt-4 text-[16px] leading-relaxed text-[#45544C]">
           {profile.aboutBody}
         </p>
         <div className="mt-6 grid grid-cols-3 gap-4">
           {[
-            { num: LOCATIONS.length, label: 'Active Warehouses' },
-            { num: `${categoryCount}`, label: 'Rental Categories' },
-            { num: `${itemCount}`, label: 'Active Items' },
+            { num: LOCATIONS.length, label: 'Branches' },
+            { num: `${categoryCount}`, label: 'Rental categories' },
+            { num: `${itemCount}`, label: 'Items to rent' },
           ].map((s) => (
             <div data-reveal="page" key={s.label} className="bg-white rounded-2xl border border-[#EAE5DC] p-4">
-              <div className="text-[26px] font-extrabold text-[#173E34] tabular-nums">
+              <div className="text-[26px] font-semibold text-[#173E34] tabular-nums">
                 {s.num}
               </div>
-              <div className="text-[12px] text-[#5B6877] mt-0.5">{s.label}</div>
+              <div className="text-[12px] text-[#5B6A62] mt-0.5">{s.label}</div>
             </div>
           ))}
         </div>
@@ -193,7 +187,7 @@ export const AboutView: React.FC<{ onBookNow: () => void; categoryCount: number;
           onClick={onBookNow}
           className="mt-7 inline-flex items-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-6 py-3 text-[14px] font-semibold cursor-pointer"
         >
-          Browse Full Catalog
+          Browse the catalog
           <ArrowRight className="w-4 h-4" />
         </button>
       </div>

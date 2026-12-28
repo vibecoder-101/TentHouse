@@ -16,8 +16,8 @@ const defaults: Business = {
     heroBody: 'Choose shamianas, chairs, tables, lights and cooking vessels. Rent by the hour or by the day.',
     gallery: [
       { image: '/images/shamiana.webp', alt: 'Rows of chairs and folding tables under a striped shamiana' },
-      { image: '/images/dining.webp', alt: 'Steel dining tables and benches for group meals' },
-      { image: '/images/vessels.webp', alt: 'Large cooking vessels, steel plates and serving utensils' },
+      { image: '/images/mandapam.webp', alt: 'Flower-decorated mandapam at the end of an aisle lined with chairs' },
+      { image: '/images/aisle-seating.webp', alt: 'Covered chairs with navy sashes set in rows on a lawn' },
     ],
     aboutTitle: 'From a few chairs to a full shamiana',
     aboutBody: 'Need extra seating for a housewarming, tables for a community lunch or a stage for a school programme? Rent just the items you need, in the quantities you need. Choose your nearest branch to check rates and availability.',

@@ -182,11 +182,11 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
 
   return (
     <div className="staff min-h-screen flex bg-[#f7f8f5] text-[#202B36]">
-      <aside className="hidden lg:flex w-64 shrink-0 bg-[#14243A] text-white flex-col justify-between p-4 sticky top-0 h-screen">
+      <aside className="hidden lg:flex w-64 shrink-0 bg-[#173E34] text-white flex-col justify-between p-4 sticky top-0 h-screen">
         <div>
           <div className="px-2 py-3 mb-4 border-b border-white/10">
             <Logo compact dark />
-            <span className="inline-block mt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-amber-300/90 bg-white/10 px-2 py-0.5 rounded">
+            <span className="inline-block mt-2.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-amber-300/90 bg-white/10 px-2 py-0.5 rounded">
               Admin Console
             </span>
           </div>
@@ -197,9 +197,9 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                 <button
                   key={item.id}
                   onClick={() => { setTab(item.id); window.scrollTo(0,0); }}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-colors cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#1D3553] text-white shadow-sm'
+                      ? 'bg-[#235945] text-white shadow-sm'
                       : 'text-slate-300 hover:bg-white/5 hover:text-white'
                   }`}
                 >
@@ -208,7 +208,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                     {item.label}
                   </span>
                   {item.badge !== undefined && item.badge > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 text-[11px] font-bold tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 text-[12px] font-semibold tabular-nums">
                       {item.badge}
                     </span>
                   )}
@@ -228,16 +228,16 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white border-b border-[#D7E0E8] px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white border-b border-[#DDE3DC] px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               onClick={onExitAdmin}
-              className="lg:hidden inline-flex items-center gap-1 text-[13px] font-medium text-[#14243A] border border-[#D7E0E8] px-2.5 py-1.5 rounded-lg"
+              className="lg:hidden inline-flex items-center gap-1 text-[13px] font-medium text-[#173E34] border border-[#DDE3DC] px-2.5 py-1.5 rounded-lg"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               Site
             </button>
-            <h1 className="text-[18px] sm:text-[20px] font-bold text-[#14243A]">
+            <h1 className="text-[18px] sm:text-[20px] font-semibold text-[#173E34]">
               {navItems.find((n) => n.id === tab)?.label}
             </h1>
           </div>
@@ -245,7 +245,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
             <select
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="h-9 rounded-lg border border-[#D7E0E8] bg-[#F8FAFC] px-3 text-[13px] font-semibold text-[#14243A]"
+              className="h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]"
             >
               <option value="ALL">All locations ({LOCATIONS.length})</option>
               {LOCATIONS.map((l) => (
@@ -254,22 +254,22 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                 </option>
               ))}
             </select>
-            <div className="hidden sm:flex items-center gap-2 text-[12.5px] text-[#5B6877] pl-2 border-l border-[#D7E0E8]">
-              <span className="w-7 h-7 rounded-full bg-[#14243A] text-white font-bold text-[11px] flex items-center justify-center">
+            <div className="hidden sm:flex items-center gap-2 text-[13px] text-[#5B6A62] pl-2 border-l border-[#DDE3DC]">
+              <span className="w-7 h-7 rounded-full bg-[#173E34] text-white font-semibold text-[12px] flex items-center justify-center">
                 SA
               </span>
-              <span className="font-medium text-[#14243A]">Super Admin</span>
+              <span className="font-medium text-[#173E34]">Super Admin</span>
             </div>
           </div>
         </header>
 
-        <div className="lg:hidden flex overflow-x-auto gap-1.5 px-4 py-2 bg-white border-b border-[#D7E0E8]">
+        <div className="lg:hidden flex overflow-x-auto gap-1.5 px-4 py-2 bg-white border-b border-[#DDE3DC]">
           {navItems.map((item) => (
             <button
               key={item.id}
               onClick={() => setTab(item.id)}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-[12.5px] font-medium ${
-                tab === item.id ? 'bg-[#14243A] text-white' : 'bg-[#F5F7FA] text-[#5B6877]'
+              className={`shrink-0 px-3 py-1.5 rounded-full text-[13px] font-medium ${
+                tab === item.id ? 'bg-[#173E34] text-white' : 'bg-[#F3F6F1] text-[#5B6A62]'
               }`}
             >
               {item.label}
@@ -283,26 +283,26 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
           {/* LIVE CATALOG & ITEM MANAGER */}
           {tab === 'catalog' && (
             <div className="space-y-6">
-              <div className="bg-white rounded-xl border border-[#D7E0E8] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-[17px] font-bold text-[#14243A]">
+                  <h2 className="text-[17px] font-semibold text-[#173E34]">
                     Rental catalog
                   </h2>
-                  <p className="text-[13px] text-[#5B6877] mt-0.5">
+                  <p className="text-[13px] text-[#5B6A62] mt-0.5">
                     Edit categories, prices and photos. Publish changes to update the website.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2.5 shrink-0">
                   <button
                     onClick={() => setTarget({kind:'categories'})}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#14243A] text-[#14243A] hover:bg-[#14243A]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#173E34] text-[#173E34] hover:bg-[#173E34]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
                   >
                     <FolderPlus className="w-4 h-4" />
                     Add Category
                   </button>
                   <button
                     onClick={() => setTarget({kind:'items'})}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#14243A] hover:bg-[#1D3553] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
                   >
                     <PackagePlus className="w-4 h-4" />
                     Add Rental Item
@@ -311,8 +311,8 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               </div>
 
               {/* Categories Bar */}
-              <div className="bg-white rounded-xl border border-[#D7E0E8] p-5">
-                <h3 className="text-[14px] font-bold text-[#14243A] mb-3">
+              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5">
+                <h3 className="text-[14px] font-semibold text-[#173E34] mb-3">
                   Categories ({categories.length})
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -321,26 +321,26 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                       key={cat.id}
                       className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 ${
                         cat.active
-                          ? 'bg-[#F8FAFC] border-[#D7E0E8]'
+                          ? 'bg-[#F7F9F5] border-[#DDE3DC]'
                           : 'bg-slate-50 border-dashed border-slate-300 opacity-70'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-[#D7E0E8] shrink-0">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-[#DDE3DC] shrink-0">
                           <ItemMedia src={cat.image} alt={cat.name} categoryId={cat.id} iconSize={18} />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[13.5px] font-bold text-[#14243A] truncate">
+                          <div className="text-[14px] font-semibold text-[#173E34] truncate">
                             {cat.name}
                           </div>
-                          <div className="text-[11.5px] text-[#5B6877] tabular-nums">
+                          <div className="text-[12px] text-[#5B6A62] tabular-nums">
                             {cat.code} · {items.filter((i) => i.categoryId === cat.id).length} items
                           </div>
                         </div>
                       </div>
                       <button className="edit-link ml-auto" aria-label={'Edit ' + cat.name} onClick={() => setTarget({kind:'categories',id:cat.id})}>Edit</button>
                       <button onClick={() => change({...data, categories: categories.map(c => c.id === cat.id ? {...c,active:!c.active} : c)})}
-                        className="text-[#14243A] cursor-pointer shrink-0"
+                        className="text-[#173E34] cursor-pointer shrink-0"
                         title={cat.active ? 'Hide from storefront' : 'Show on storefront'}
                       >
                         {cat.active ? (
@@ -355,18 +355,18 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               </div>
 
               {/* Items Table */}
-              <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#D7E0E8] flex items-center justify-between">
-                  <h3 className="text-[15px] font-bold text-[#14243A]">
+              <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#DDE3DC] flex items-center justify-between">
+                  <h3 className="text-[15px] font-semibold text-[#173E34]">
                     All Rental Items ({items.length})
                   </h3>
-                  <span className="text-[12px] text-[#5B6877]">
+                  <span className="text-[12px] text-[#5B6A62]">
                     Hidden categories also hide their items
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-[13px]">
-                    <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
+                    <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                       <tr>
                         <th className="text-left px-5 py-3 font-semibold">Item</th>
                         <th className="text-left px-4 py-3 font-semibold">Category</th>
@@ -376,17 +376,17 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                         <th className="text-center px-4 py-3 font-semibold">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#EEF2F6]">
+                    <tbody className="divide-y divide-[#EDF1EB]">
                       {items.map((item) => {
                         const cat = categories.find((c) => c.id === item.categoryId);
                         return (
                           <tr
                             key={item.id}
-                            className={`hover:bg-[#F8FAFC] ${!item.active ? 'opacity-60' : ''}`}
+                            className={`hover:bg-[#F7F9F5] ${!item.active ? 'opacity-60' : ''}`}
                           >
                             <td className="px-5 py-3">
                               <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-lg overflow-hidden border border-[#D7E0E8] shrink-0">
+                                <div className="w-10 h-10 rounded-lg overflow-hidden border border-[#DDE3DC] shrink-0">
                                   <ItemMedia
                                     src={item.image}
                                     alt={item.name}
@@ -395,8 +395,8 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                                   />
                                 </div>
                                 <div>
-                                  <div className="font-bold text-[#14243A]">{item.name}</div>
-                                  <div className="text-[11.5px] text-[#5B6877]">{item.code}</div>
+                                  <div className="font-semibold text-[#173E34]">{item.name}</div>
+                                  <div className="text-[12px] text-[#5B6A62]">{item.code}</div>
                                 </div>
                               </div>
                             </td>
@@ -407,13 +407,13 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                             <td className="px-4 py-3 text-right font-semibold tabular-nums">
                               {formatCurrency(item.dailyRate)}
                             </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-[#5B6877]">
+                            <td className="px-4 py-3 text-right tabular-nums text-[#5B6A62]">
                               {formatCurrency(item.hourlyRate)}
                             </td>
                             <td className="px-4 py-3 text-center">
                               <button className="edit-link mr-3" aria-label={'Edit ' + item.name} onClick={() => setTarget({kind:'items',id:item.id})}>Edit</button>
                               <button onClick={() => change({...data, items: items.map(i => i.id === item.id ? {...i,active:!i.active} : i)})}
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-semibold cursor-pointer ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-semibold cursor-pointer ${
                                   item.active
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                     : 'bg-slate-100 text-slate-600 border border-slate-200'
@@ -468,14 +468,14 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                 ].map((kpi) => (
                   <div
                     key={kpi.label}
-                    className="bg-white rounded-xl border border-[#D7E0E8] p-5 flex items-start justify-between"
+                    className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex items-start justify-between"
                   >
                     <div>
-                      <p className="text-[12.5px] font-medium text-[#5B6877]">{kpi.label}</p>
-                      <p className="text-[30px] font-bold text-[#14243A] mt-1 tabular-nums leading-none">
+                      <p className="text-[13px] font-medium text-[#5B6A62]">{kpi.label}</p>
+                      <p className="text-[30px] font-semibold text-[#173E34] mt-1 tabular-nums leading-none">
                         {kpi.val}
                       </p>
-                      <p className="text-[12px] text-[#5B6877] mt-2">{kpi.sub}</p>
+                      <p className="text-[12px] text-[#5B6A62] mt-2">{kpi.sub}</p>
                     </div>
                     <div className={`p-2.5 rounded-xl border ${kpi.accent}`}>
                       <kpi.icon className="w-5 h-5" />
@@ -484,11 +484,11 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                 ))}
               </div>
 
-              <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#D7E0E8] flex items-center justify-between">
+              <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+                <div className="px-5 py-4 border-b border-[#DDE3DC] flex items-center justify-between">
                   <div>
-                    <h2 className="text-[16px] font-bold text-[#14243A]">Approval Work Queue</h2>
-                    <p className="text-[12.5px] text-[#5B6877]">
+                    <h2 className="text-[16px] font-semibold text-[#173E34]">Approval Work Queue</h2>
+                    <p className="text-[13px] text-[#5B6A62]">
                       Review multi-item tent house booking requests.
                     </p>
                   </div>
@@ -497,13 +497,13 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                   </span>
                 </div>
                 {pendingApprovals.length === 0 ? (
-                  <div className="p-8 text-center text-[13.5px] text-[#5B6877]">
+                  <div className="p-8 text-center text-[14px] text-[#5B6A62]">
                     All caught up — no pending approvals.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[13.5px]">
-                      <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
+                    <table className="w-full text-[14px]">
+                      <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                         <tr>
                           <th className="text-left px-5 py-3 font-semibold">Booking #</th>
                           <th className="text-left px-5 py-3 font-semibold">Customer</th>
@@ -513,22 +513,22 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                           <th className="text-right px-5 py-3 font-semibold">Decision</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#EEF2F6]">
+                      <tbody className="divide-y divide-[#EDF1EB]">
                         {pendingApprovals.map((bk) => (
-                          <tr key={bk.id} className="hover:bg-[#F8FAFC]">
-                            <td className="px-5 py-3.5 font-bold text-[#14243A] tabular-nums">
+                          <tr key={bk.id} className="hover:bg-[#F7F9F5]">
+                            <td className="px-5 py-3.5 font-semibold text-[#173E34] tabular-nums">
                               {bk.bookingNumber}
                             </td>
                             <td className="px-5 py-3.5">
-                              <div className="font-medium text-[#14243A]">{bk.customerName}</div>
-                              <div className="text-[12px] text-[#5B6877]">
+                              <div className="font-medium text-[#173E34]">{bk.customerName}</div>
+                              <div className="text-[12px] text-[#5B6A62]">
                                 {bk.items.length} line items · {bk.outboundMethod}
                               </div>
                             </td>
                             <td className="px-5 py-3.5">
                               {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
                             </td>
-                            <td className="px-5 py-3.5 tabular-nums text-[12.5px]">
+                            <td className="px-5 py-3.5 tabular-nums text-[13px]">
                               {bk.displayFrom} → {bk.displayTo}
                             </td>
                             <td className="px-5 py-3.5 text-right font-semibold tabular-nums">
@@ -537,13 +537,13 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                             <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
                               <button
                                 onClick={() => onApprove(bk.id)}
-                                className="px-3 py-1.5 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12.5px] font-semibold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[13px] font-semibold cursor-pointer"
                               >
                                 Approve
                               </button>
                               <button
                                 onClick={() => setRejectModalId(bk.id)}
-                                className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[12.5px] font-semibold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[13px] font-semibold cursor-pointer"
                               >
                                 Reject
                               </button>
@@ -556,7 +556,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                 )}
               </div>
 
-              <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4 flex items-start gap-3 text-[13.5px] text-amber-900">
+              <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4 flex items-start gap-3 text-[14px] text-amber-900">
                 <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" />
                 <div>
                   <strong>Live Demo Tip:</strong> Try adding a new item (like &quot;Diesel
@@ -570,24 +570,24 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
 
           {/* BOOKINGS TABLE */}
           {tab === 'bookings' && (
-            <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#D7E0E8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-[16px] font-bold text-[#14243A]">
+            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h2 className="text-[16px] font-semibold text-[#173E34]">
                   All Bookings ({scopedBookings.length})
                 </h2>
                 <div className="relative w-full sm:w-64">
-                  <Search className="w-4 h-4 text-[#5B6877] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-4 h-4 text-[#5B6A62] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search customer or #..."
-                    className="w-full h-9 rounded-lg border border-[#D7E0E8] pl-9 pr-3 text-[13px]"
+                    className="w-full h-9 rounded-lg border border-[#DDE3DC] pl-9 pr-3 text-[13px]"
                   />
                 </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
-                  <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
+                  <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Booking #</th>
                       <th className="text-left px-5 py-3 font-semibold">Customer</th>
@@ -597,17 +597,17 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                       <th className="text-right px-5 py-3 font-semibold">Estimate</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EEF2F6]">
+                  <tbody className="divide-y divide-[#EDF1EB]">
                     {scopedBookings.map((bk) => (
-                      <tr key={bk.id} className="hover:bg-[#F8FAFC]">
-                        <td className="px-5 py-3 font-bold text-[#14243A] tabular-nums">
+                      <tr key={bk.id} className="hover:bg-[#F7F9F5]">
+                        <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums">
                           {bk.bookingNumber}
                         </td>
                         <td className="px-5 py-3 font-medium">{bk.customerName}</td>
                         <td className="px-5 py-3">
                           {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
                         </td>
-                        <td className="px-5 py-3 tabular-nums text-[#5B6877]">
+                        <td className="px-5 py-3 tabular-nums text-[#5B6A62]">
                           {bk.displayFrom} → {bk.displayTo}
                         </td>
                         <td className="px-5 py-3">
@@ -626,9 +626,9 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
 
           {/* CALENDAR */}
           {tab === 'calendar' && (
-            <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#D7E0E8]">
-                <h2 className="text-[16px] font-bold text-[#14243A]">
+            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#DDE3DC]">
+                <h2 className="text-[16px] font-semibold text-[#173E34]">
                   Availability Matrix —{' '}
                   {locationFilter === 'ALL'
                     ? LOCATIONS[0].name
@@ -639,7 +639,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
-                  <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
+                  <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Item</th>
                       {calendarDays.map((d) => (
@@ -649,14 +649,14 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EEF2F6]">
+                  <tbody className="divide-y divide-[#EDF1EB]">
                     {items.map((item) => {
                       const targetLoc = locationFilter === 'ALL' ? LOCATIONS[0].id : locationFilter;
                       return (
                         <tr key={item.id}>
-                          <td className="px-5 py-3 font-semibold text-[#14243A] whitespace-nowrap">
+                          <td className="px-5 py-3 font-semibold text-[#173E34] whitespace-nowrap">
                             {item.name}
-                            <span className="ml-1.5 text-[11px] font-normal text-[#5B6877]">
+                            <span className="ml-1.5 text-[12px] font-normal text-[#5B6A62]">
                               ({UNIT_LABELS[item.unit].plural})
                             </span>
                           </td>
@@ -681,7 +681,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                                       : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                                   }`}
                                 >
-                                  <div className="font-bold text-[12.5px]">{res.available}</div>
+                                  <div className="font-semibold text-[13px]">{res.available}</div>
                                   <div className="text-[10px] opacity-80">of {res.onHand}</div>
                                 </div>
                               </td>
@@ -698,15 +698,15 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
 
           {/* BRANCH STOCK (editable inline!) */}
           {tab === 'inventory' && (
-            <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#D7E0E8]">
-                <h2 className="text-[16px] font-bold text-[#14243A]">
+            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#DDE3DC]">
+                <h2 className="text-[16px] font-semibold text-[#173E34]">
                   Branch stock
                 </h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-[13px]">
-                  <thead className="bg-[#F8FAFC] text-[#5B6877] text-[12px]">
+                  <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Branch</th>
                       <th className="text-left px-4 py-3 font-semibold">Item</th>
@@ -715,17 +715,17 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                       <th className="text-right px-4 py-3 font-semibold">Admin Blocked</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EEF2F6]">
+                  <tbody className="divide-y divide-[#EDF1EB]">
                     {scopedInventory.map((r) => {
                       const item = items.find((i) => i.id === r.itemId);
                       return (
-                        <tr key={`${r.locationId}-${r.itemId}`} className="hover:bg-[#F8FAFC]">
+                        <tr key={`${r.locationId}-${r.itemId}`} className="hover:bg-[#F7F9F5]">
                           <td className="px-5 py-2.5 font-medium">
                             {LOCATIONS.find((l) => l.id === r.locationId)?.name}
                           </td>
                           <td className="px-4 py-2.5">
                             {item?.name}{' '}
-                            <span className="text-[11px] text-[#5B6877]">
+                            <span className="text-[12px] text-[#5B6A62]">
                               ({item ? UNIT_LABELS[item.unit].plural : ''})
                             </span>
                           </td>
@@ -737,7 +737,7 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
                                 value={r[key]}
                                 onChange={e => change({...data, inventory: inventory.map(record => record === r ?
                                   {...record, [key]: Math.max(0, Math.floor(Number(e.target.value)))} : record)})}
-                                className="w-24 h-8 rounded-lg border border-[#D7E0E8] px-2 text-right font-bold text-[#14243A] tabular-nums"
+                                className="w-24 h-8 rounded-lg border border-[#DDE3DC] px-2 text-right font-semibold text-[#173E34] tabular-nums"
                               />
                             </td>;
                           })}
@@ -756,21 +756,21 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               {scopedMaintenance.map((m) => {
                 const item = items.find((i) => i.id === m.itemId);
                 return (
-                  <div key={m.id} className="bg-white rounded-xl border border-[#D7E0E8] p-5 space-y-3">
+                  <div key={m.id} className="bg-white rounded-xl border border-[#DDE3DC] p-5 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11.5px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                      <span className="text-[12px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                         {m.status.replace('_', ' ')}
                       </span>
-                      <span className="text-[13px] font-bold text-[#14243A] tabular-nums">
+                      <span className="text-[13px] font-semibold text-[#173E34] tabular-nums">
                         {m.quantity} {item ? UNIT_LABELS[item.unit].plural : ''}
                       </span>
                     </div>
-                    <h3 className="font-bold text-[#14243A]">
+                    <h3 className="font-semibold text-[#173E34]">
                       {item?.name || 'Item'} —{' '}
                       {LOCATIONS.find((l) => l.id === m.locationId)?.name}
                     </h3>
-                    <p className="text-[13px] text-[#5B6877]">{m.description}</p>
-                    <div className="pt-2 border-t border-[#EEF2F6] text-[12px] text-[#5B6877] flex justify-between">
+                    <p className="text-[13px] text-[#5B6A62]">{m.description}</p>
+                    <div className="pt-2 border-t border-[#EDF1EB] text-[12px] text-[#5B6A62] flex justify-between">
                       <span>{m.reportedBy}</span>
                       <span>ETA: {m.expectedCompletion}</span>
                     </div>
@@ -785,13 +785,13 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
             <button className="primary" onClick={() => setTarget({kind:'locations'})}>Add branch</button>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {LOCATIONS.map((loc) => (
-                <div key={loc.id} className="bg-white rounded-xl border border-[#D7E0E8] p-5 space-y-2">
-                  <span className="text-[11.5px] font-bold text-[#315F91] uppercase">
+                <div key={loc.id} className="bg-white rounded-xl border border-[#DDE3DC] p-5 space-y-2">
+                  <span className="text-[12px] font-semibold text-[#315F91] uppercase">
                     {loc.code} · {loc.badge}
                   </span>
-                  <h3 className="text-[18px] font-bold text-[#14243A]">{loc.name}</h3>
-                  <p className="text-[13px] text-[#5B6877]">{loc.address}</p>
-                  <p className="text-[12.5px] text-[#4A5568]">{loc.hours}</p>
+                  <h3 className="text-[18px] font-semibold text-[#173E34]">{loc.name}</h3>
+                  <p className="text-[13px] text-[#5B6A62]">{loc.address}</p>
+                  <p className="text-[13px] text-[#45544C]">{loc.hours}</p>
                   <p className="text-sm">{loc.phone}</p>
                   <p className="text-sm break-all">{loc.email}</p>
                   <div className="flex justify-between pt-2 text-sm">
@@ -805,24 +805,24 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
 
           {/* AUDIT */}
           {tab === 'audit' && (
-            <div className="bg-white rounded-xl border border-[#D7E0E8] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#D7E0E8]">
-                <h2 className="text-[16px] font-bold text-[#14243A]">Audit Log</h2>
+            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#DDE3DC]">
+                <h2 className="text-[16px] font-semibold text-[#173E34]">Audit Log</h2>
               </div>
-              <div className="divide-y divide-[#EEF2F6]">
+              <div className="divide-y divide-[#EDF1EB]">
                 {[...(data.history || []), ...auditLogs].map((log) => (
                   <div
                     key={log.id}
                     className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[13px]"
                   >
                     <div>
-                      <span className="font-mono text-[11.5px] font-semibold px-2 py-0.5 rounded bg-[#F1F5F9] text-[#14243A] mr-2">
+                      <span className="font-mono text-[12px] font-semibold px-2 py-0.5 rounded bg-[#EFF3ED] text-[#173E34] mr-2">
                         {log.action}
                       </span>
-                      <span className="font-semibold text-[#14243A]">{log.entity}</span>
-                      <p className="text-[#5B6877] mt-0.5">{log.details}</p>
+                      <span className="font-semibold text-[#173E34]">{log.entity}</span>
+                      <p className="text-[#5B6A62] mt-0.5">{log.details}</p>
                     </div>
-                    <div className="text-[12px] text-[#5B6877] tabular-nums shrink-0 sm:text-right">
+                    <div className="text-[12px] text-[#5B6A62] tabular-nums shrink-0 sm:text-right">
                       <div>{log.timestamp}</div>
                       <div>{log.actor}</div>
                     </div>
@@ -838,20 +838,20 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
       {/* Reject Reason Modal */}
       {rejectModalId && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-[#D7E0E8] shadow-xl max-w-md w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-[18px] font-bold text-[#14243A] flex items-center gap-2">
+              <h3 className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
                 <XCircle className="w-5 h-5 text-rose-600" />
                 Reject Booking Request
               </h3>
               <button
                 onClick={() => setRejectModalId(null)}
-                className="p-1 text-[#5B6877] hover:text-[#14243A] cursor-pointer"
+                className="p-1 text-[#5B6A62] hover:text-[#173E34] cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-[13.5px] text-[#5B6877]">
+            <p className="text-[14px] text-[#5B6A62]">
               A reason is required and releases the temporary inventory hold.
             </p>
             <textarea
@@ -859,12 +859,12 @@ function Portal({ bookings, maintenance, auditLogs, onApprove, onReject, onExitA
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="e.g., Insufficient chairs for the requested dates..."
-              className="w-full rounded-xl border border-[#D7E0E8] p-3 text-[13.5px]"
+              className="w-full rounded-xl border border-[#DDE3DC] p-3 text-[14px]"
             />
             <div className="flex justify-end gap-2">
               <button
                 onClick={() => setRejectModalId(null)}
-                className="px-4 py-2 rounded-lg border border-[#D7E0E8] text-[13px] font-medium cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium cursor-pointer"
               >
                 Cancel
               </button>

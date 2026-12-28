@@ -60,7 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-6 xl:gap-9 text-[14.5px] font-medium text-[#173E34]">
+        <nav className="hidden lg:flex items-center gap-6 xl:gap-9 text-[16px] font-medium text-[#173E34]">
           <div className="relative" ref={dropdownRef}>
             <button
               aria-expanded={dropdownOpen} onClick={() => setDropdownOpen((v) => !v)}
@@ -84,7 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#FBF9F4] transition-colors text-left cursor-pointer"
                   >
-                    <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#FBF9F4] border border-[#EAE5DC] shrink-0">
+                    <div className="w-11 h-11 rounded-lg overflow-hidden bg-[#F5F4F0] border border-[#EAE5DC] shrink-0">
                       <ItemMedia
                         src={cat.image}
                         alt={cat.name}
@@ -93,10 +93,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[13.5px] font-semibold text-[#173E34]">
+                      <div className="text-[14px] font-semibold text-[#173E34]">
                         {cat.name}
                       </div>
-                      <div className="text-[12px] text-[#5B6877] truncate">
+                      <div className="text-[12px] text-[#5B6A62] truncate">
                         {cat.shortDesc}
                       </div>
                     </div>
@@ -110,7 +110,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-semibold text-[#173E34] hover:bg-[#FBF9F4] cursor-pointer btn-arrow-slide"
                   >
-                    Browse Full Catalog
+                    Browse the full catalog
                     <ArrowRight className="w-4 h-4 arrow-icon" />
                   </button>
                 </div>
@@ -121,7 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('how-it-works')}
             className={`hover:text-[#356B55] transition-colors cursor-pointer ${
-              activeView === 'how-it-works' ? 'text-[#356B55] font-semibold' : ''
+              activeView === 'how-it-works' ? 'nav-here' : ''
             }`}
           >
             How it works
@@ -129,7 +129,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('locations')}
             className={`hover:text-[#356B55] transition-colors cursor-pointer ${
-              activeView === 'locations' ? 'text-[#356B55] font-semibold' : ''
+              activeView === 'locations' ? 'nav-here' : ''
             }`}
           >
             Locations
@@ -137,7 +137,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => onNavigate('about')}
             className={`hover:text-[#356B55] transition-colors cursor-pointer ${
-              activeView === 'about' ? 'text-[#356B55] font-semibold' : ''
+              activeView === 'about' ? 'nav-here' : ''
             }`}
           >
             About
@@ -148,25 +148,25 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="hidden sm:flex items-center gap-3">
           <button
             onClick={() => onNavigate('my-bookings')}
-            className={`inline-flex items-center gap-2 rounded-full px-2 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-2.5 text-[15px] font-medium transition-all cursor-pointer ${
               activeView === 'my-bookings'
-                ? 'border-[#173E34] bg-[#173E34]/5 text-[#173E34]'
+                ? 'bg-[#173E34]/7 text-[#173E34]'
                 : 'text-[#173E34] hover:bg-[#173E34]/5'
             }`}
           >
             <User className="w-4 h-4" />
-            My Bookings
+            My bookings
             {pendingCount > 0 && (
-              <span className="ml-0.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold tabular-nums">
+              <span className="ml-0.5 inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-100 text-amber-800 text-[12px] font-semibold tabular-nums">
                 {pendingCount}
               </span>
             )}
           </button>
           <button
             onClick={() => onNavigate('booking')}
-            className="inline-flex items-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-5 py-3 text-[13.5px] font-semibold transition-all shadow-sm hover:shadow-md cursor-pointer btn-arrow-slide"
+            className="inline-flex items-center gap-2 rounded-full bg-[#173E34] hover:bg-[#235945] text-white px-5 py-3 text-[15px] font-semibold transition-all shadow-sm hover:shadow-md cursor-pointer btn-arrow-slide"
           >
-            Book Now
+            Book now
             <ArrowRight className="w-4 h-4 arrow-icon" />
           </button>
         </div>
@@ -184,11 +184,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="lg:hidden bg-white border-t border-[#EAE5DC] px-6 py-4 space-y-2 shadow-lg">
           {[
             { label: 'Home', view: 'home' as AppView },
-            { label: 'Browse Rentals', view: 'booking' as AppView },
-            { label: 'How it Works', view: 'how-it-works' as AppView },
+            { label: 'Browse rentals', view: 'booking' as AppView },
+            { label: 'How it works', view: 'how-it-works' as AppView },
             { label: 'Locations', view: 'locations' as AppView },
             { label: 'About', view: 'about' as AppView },
-            { label: 'My Bookings', view: 'my-bookings' as AppView },
+            { label: 'My bookings', view: 'my-bookings' as AppView },
             ...(canManage ? [{ label: 'Staff portal', view: 'admin' as AppView }] : []),
           ].map((item) => (
             <button
@@ -197,10 +197,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setMobileOpen(false);
                 onNavigate(item.view);
               }}
-              className={`w-full text-left px-3 py-2.5 rounded-xl text-[14.5px] font-medium cursor-pointer ${
+              className={`w-full text-left px-3 py-2.5 rounded-xl text-[15px] font-medium cursor-pointer ${
                 activeView === item.view
                   ? 'bg-[#FBF9F4] text-[#173E34] font-semibold'
-                  : 'text-[#4A5568] hover:bg-[#FBF9F4]'
+                  : 'text-[#45544C] hover:bg-[#FBF9F4]'
               }`}
             >
               {item.label}

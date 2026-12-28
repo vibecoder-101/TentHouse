@@ -28,12 +28,13 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
   iconSize = 36,
 }) => {
   if (src && src.trim().length > 0) {
-    const isCutout = src.includes('/chair-');
+    const fit = src.includes('/chair-') ? 'cutout' : src.endsWith('.svg') ? 'w-full h-full object-contain' : 'w-full h-full object-cover';
     return (
       <img
         src={src}
         alt={alt}
-        className={`w-full h-full ${isCutout ? 'object-contain' : 'object-cover'} ${className}`}
+        className={`${fit} ${className}`}
+        loading="lazy"
       />
     );
   }
@@ -45,7 +46,7 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
           Icon: Tent,
           bg: 'from-[#F4F6F9] to-[#E9EEF4]',
           accent: 'text-[#173E34]',
-          ring: 'border-[#D7E0E8]',
+          ring: 'border-[#DDE3DC]',
           tag: 'Canopy',
         };
       case 'cat-tables':
@@ -103,7 +104,7 @@ export const ItemMedia: React.FC<ItemMediaProps> = ({
       >
         <Icon style={{ width: iconSize, height: iconSize }} strokeWidth={1.6} />
       </div>
-      <span className="mt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#5B6877]/80">
+      <span className="mt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#5B6A62]/80">
         {preset.tag}
       </span>
     </div>

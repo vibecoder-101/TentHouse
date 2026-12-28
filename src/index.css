@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --color-cream: #FBF9F4;
   --color-cream-dark: #F3EFE9;
   --color-navy: #173E34;
-  --color-navy-deep: #0F1C2E;
+  --color-navy-deep: #10332A;
   --color-navy-soft: #235945;
   --color-primary-blue: #356B55;
   --color-accent-teal: #0F766E;
   --color-border-warm: #EAE5DC;
-  --color-border-cool: #D7E0E8;
+  --color-border-cool: #DDE3DC;
   --color-text-primary: #173E34;
-  --color-text-secondary: #5B6877;
+  --color-text-secondary: #5B6A62;
   --color-success: #1F7A52;
   --color-warning: #A86C12;
   --color-danger: #B42318;
@@ -20,7 +20,7 @@
 
 @layer base {
   html {
-    font-family: "DM Sans Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: "Figtree Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
     background-color: #FBF9F4;
     color: #173E34;
@@ -36,12 +36,29 @@
   }
 }
 
-:root { --display: "Newsreader Variable", Georgia, serif; }
-main h1 {
-  font-family: var(--display);
-  font-weight: 500;
-  line-height: 1.14;
-}
+:root { --display: "Figtree Variable", ui-sans-serif, system-ui, sans-serif; }
+main :is(h1, h2, h3) { letter-spacing: -.018em; text-wrap: balance; }
+main h1 { font-family: var(--display); font-weight: 600; line-height: 1.1; letter-spacing: -.032em; }
+
+/* One page grid, shared by the header, every screen and the footer. */
+.frame { width: min(89%, 1480px); margin-inline: auto; position: relative; }
+@media (max-width: 1150px) { .frame { width: 92%; } }
+
+/* Studio photos have a near-matching backdrop; fading the edges removes the visible box. */
+.cutout { height: 100%; width: auto; max-width: 100%; aspect-ratio: 1; object-fit: cover; margin-inline: auto; mask-image: linear-gradient(90deg, #0000, #000 16%, #000 84%, #0000); }
+
+/* Sized in em so the intro can hand the same lockup over to the header. */
+.brand { --mark: #173e34; --accent: #bd843f; display: inline-flex; align-items: center; gap: .5em; font: 600 23px/1 var(--display); color: var(--mark); text-align: left; user-select: none; }
+.brand-dark { --mark: #fffdf8; --accent: #efc581; }
+.brand-mark { position: relative; flex: none; height: 1.9em; }
+.brand-mark > :is(svg, img) { display: block; height: 100%; width: auto; max-width: 3.8em; object-fit: contain; }
+.brand-mark .structure { fill: var(--mark); }
+.brand-mark .accent { fill: var(--accent); }
+.brand-text { display: block; }
+.brand-name { display: block; max-width: 12em; letter-spacing: -.035em; overflow-wrap: break-word; }
+.brand-tag { display: block; margin-top: .42em; font-size: .52em; font-weight: 500; opacity: .72; }
+@media (max-width: 639px) { .brand { font-size: 21px; } }
+
 :focus-visible { outline: 3px solid #bd843f; outline-offset: 3px; }
 .card-hover {
   transition:
@@ -53,10 +70,12 @@ main h1 {
 .card-hover:hover {
   transform: translateY(-4px);
   box-shadow:
-    0 20px 40px -16px rgba(20, 36, 58, 0.12),
-    0 4px 12px -4px rgba(20, 36, 58, 0.05);
+    0 20px 40px -16px rgba(23, 62, 52, 0.14),
+    0 4px 12px -4px rgba(23, 62, 52, 0.06);
   border-color: #D5CCB9;
 }
+
+.nav-here { box-shadow: 0 7px 0 -5px #bd843f; }
 
 /* Subtle button arrow slide micro-interaction */
 .btn-arrow-slide:hover svg.arrow-icon {
@@ -80,6 +99,10 @@ main h1 {
   to { opacity: 1; translate: none; }
 }
 
+@keyframes scene-settle {
+  from { transform: scale(1.12); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .customer-site > header { view-transition-name: customer-header; }
   ::view-transition-group(customer-header) { z-index: 1; animation: none; }
@@ -96,13 +119,18 @@ main h1 {
     animation-delay: 0s;
     animation-duration: 0s;
   }
-  .showcase .frame > :is(.eyebrow, h1, p, .cities), .finder {
-    animation: rise-in 550ms cubic-bezier(.22,.75,.25,1) backwards;
+  .scenes { animation: scene-settle 1700ms cubic-bezier(.16,1,.3,1) backwards; }
+  .showcase .frame > :is(.eyebrow, h1, p, .cities, .gallery), .finder {
+    animation: rise-in 700ms cubic-bezier(.16,1,.3,1) backwards;
   }
-  .showcase h1 { animation-delay: 50ms; }
-  .showcase p { animation-delay: 95ms; }
-  .showcase .cities { animation-delay: 135ms; }
-  .finder { animation-delay: 165ms; }
+  .showcase h1 { animation-delay: 60ms; }
+  .showcase p { animation-delay: 130ms; }
+  .showcase .cities { animation-delay: 190ms; }
+  .showcase .gallery, .finder { animation-delay: 240ms; }
+
+  /* While the intro is on screen the hero waits, then enters behind the opening drapes. */
+  html[data-intro=hold] .scenes,
+  html:is([data-intro=hold], [data-intro=open]) :is(.showcase .frame > *, .finder) { animation-play-state: paused; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -113,7 +141,7 @@ main h1 {
   }
   .customer-site .card-hover:hover,
   .customer-site .btn-arrow-slide:hover .arrow-icon,
-  .customer-site .collection:hover img { transform: none; }
+  .customer-site :is(.tile, .product):hover img { transform: none; }
 }
 
 @media print {

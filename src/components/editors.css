@@ -1,8 +1,8 @@
 .editor { color: #173e34; }
-.editor-panel, .record { background: white; border: 1px solid #dde2dd; border-radius: 16px; }
+.editor-panel, .record { background: white; border: 1px solid #dde3dc; border-radius: 16px; }
 .editor-panel summary, .record header {
   display: flex; align-items: center; justify-content: space-between; padding: 20px 24px;
-  font: 550 23px/1.15 var(--display); letter-spacing: -.025em;
+  font: 600 20px/1.15 var(--display); letter-spacing: -.025em;
 }
 .editor-panel summary { cursor: pointer; }
 .editor-panel[open] summary svg { transform: rotate(180deg); }
@@ -20,7 +20,7 @@
 .editor .secondary { background: #f1f4ee; color: #173e34; }
 .record { margin: auto; width: min(92vw,680px); max-height: 88dvh; }
 .record::backdrop { background: #0e231e91; }
-.record footer { padding: 16px 24px; position: sticky; bottom: 0; background: white; border-top: 1px solid #dde2dd; }
+.record footer { padding: 16px 24px; position: sticky; bottom: 0; background: white; border-top: 1px solid #dde3dc; }
 .staff .publish { position: sticky; top: 64px; z-index: 25; background: #fffaf0; border-bottom: 1px solid #edddc2; padding: 12px 24px; display:flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .staff aside { background: #10392f; overflow-y: auto; }
 .staff main h1 { font-size: 26px; }

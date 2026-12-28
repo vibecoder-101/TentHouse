@@ -13,7 +13,10 @@ export function changePage(update: () => void) {
 
   if (reducedMotion()) return render();
   if (typeof document.startViewTransition === 'function') {
-    document.startViewTransition(render);
+    // The new screen still renders if the browser skips the animation, so a skipped one is not an error.
+    const transition = document.startViewTransition(render);
+    transition.ready.catch(() => {});
+    transition.finished.catch(() => {});
     return;
   }
   render();

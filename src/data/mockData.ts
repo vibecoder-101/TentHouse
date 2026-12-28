@@ -212,7 +212,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Decorative pandal sidewalls & scalloped ceiling cloth.',
     description:
       'Freshly washed white, cream, and festive colour side curtains with jhalar border to finish shamiana walls neatly.',
-    image: '/images/shamiana.webp',
+    image: '/images/cat-tents.jpg',
     unit: 'pcs',
     dailyRate: 60,
     hourlyRate: 15,
@@ -227,7 +227,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Roll flooring for indoor halls and outdoor tents.',
     description:
       'Clean green artificial grass mat or bright red runner carpet rolls for guest seating areas and stage walkways.',
-    image: '/images/shamiana.webp',
+    image: '/images/carpet-rolls.svg',
     unit: 'sqft',
     dailyRate: 4,
     hourlyRate: 1,
@@ -245,7 +245,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Sturdy white/brown event seating for large crowds.',
     description:
       'Heavy-duty moulded plastic chairs for meetings, outdoor functions and group meals.',
-    image: '/images/chair-plastic.jpg',
+    image: '/images/chair-plastic.webp',
     unit: 'pcs',
     dailyRate: 12,
     hourlyRate: 4,
@@ -260,7 +260,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Wide comfortable seating for elders & guests.',
     description:
       'Wide armrests and a supportive backrest for long programmes and meetings.',
-    image: '/images/chair-premium.jpg',
+    image: '/images/chair-premium.webp',
     unit: 'pcs',
     dailyRate: 30,
     hourlyRate: 10,
@@ -275,7 +275,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Gold-finish frame with a cushioned seat.',
     description:
       'Steel banquet chair with a polished gold finish and a padded velvet seat.',
-    image: '/images/chair-banquet.jpg',
+    image: '/images/chair-banquet.webp',
     unit: 'pcs',
     dailyRate: 45,
     hourlyRate: 15,
@@ -292,7 +292,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Long 8 ft catering table with clean cloth frill.',
     description:
       'Sturdy rectangular iron folding table fitted with fresh white cloth and pleated frill skirting for food counters.',
-    image: '',
+    image: '/images/cat-catering.jpg',
     unit: 'units',
     dailyRate: 250,
     hourlyRate: 70,
@@ -307,7 +307,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Seats 6–8 guests for dining or discussions.',
     description:
       'Foldable round banquet table dressed in clean floor-length tablecloth for comfortable group dining.',
-    image: '',
+    image: '/images/cat-tables.jpg',
     unit: 'units',
     dailyRate: 320,
     hourlyRate: 90,
@@ -356,7 +356,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Set of 50 dining plates, glasses & serving spoons.',
     description:
       'Clean stainless steel compartment plates, water tumblers, and serving spoons bundled in convenient sets of 50.',
-    image: '/images/vessels.webp',
+    image: '/images/plates.webp',
     unit: 'sets',
     dailyRate: 280,
     hourlyRate: 80,
@@ -371,7 +371,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'High-pressure bhatti stove for bulk cooking.',
     description:
       'Sturdy single/double high-flame iron burner stand built for large cooking vessels and fast bulk cooking.',
-    image: '',
+    image: '/images/gas-burner.svg',
     unit: 'units',
     dailyRate: 300,
     hourlyRate: 80,
@@ -403,7 +403,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'High-airflow cooling for summer tents & halls.',
     description:
       'Commercial jumbo desert cooler or heavy pedestal fan to keep outdoor shamianas and dining areas cool in AP/TS heat.',
-    image: '/images/cat-lighting.jpg',
+    image: '/images/air-cooler.svg',
     unit: 'units',
     dailyRate: 550,
     hourlyRate: 140,
@@ -418,7 +418,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Uninterrupted backup power for lights & sound.',
     description:
       'Reliable silent canopy diesel generator (15–25 kVA) to power lights, coolers, fans, and audio without interruption.',
-    image: '/images/cat-lighting.jpg',
+    image: '/images/generator.svg',
     unit: 'units',
     dailyRate: 3500,
     hourlyRate: 650,
@@ -435,7 +435,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Traditional wedding mandapam structure with drapes.',
     description:
       'Mandapam frame with carved pillars, iron trusses and fabric drapes.',
-    image: '/images/cat-stage.jpg',
+    image: '/images/mandapam-frame.webp',
     unit: 'units',
     dailyRate: 6500,
     hourlyRate: 1200,
@@ -450,7 +450,7 @@ export const INITIAL_ITEMS: RentalItem[] = [
     shortDesc: 'Royal carved 3-seater stage sofa with 2 side chairs.',
     description:
       'Cream-and-gold velvet stage sofa with two matching side chairs.',
-    image: '',
+    image: '/images/stage-sofa.svg',
     unit: 'sets',
     dailyRate: 2200,
     hourlyRate: 500,

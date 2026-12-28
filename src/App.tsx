@@ -12,6 +12,7 @@ import {
   INITIAL_BOOKINGS,
   INITIAL_MAINTENANCE,
 } from './data/mockData';
+import { cancelIntro, Intro, introPending } from './components/Intro';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { HomeView } from './components/HomeView';
@@ -23,16 +24,20 @@ import { AdminPortalView } from './components/AdminPortalView';
 export function App() {
   const [data, setData] = useState<Business>();
   const [error, setError] = useState('');
+  const [intro, setIntro] = useState(introPending);
   useEffect(() => {
     let live = true;
     loadBusiness().then(result => { if (live) setData(result); })
-      .catch(err => { if (live) setError(err.message); });
+      .catch(err => { if (live) { cancelIntro(); setIntro(false); setError(err.message); } });
     return () => { live = false; };
   }, []);
-  if (!data) return <div className="p-10 text-center" role="status">{error || 'Loading rentals...'}
+  if (!data) return <div className="boot" role="status">{error || 'Loading rentals...'}
     {error && <button className="block mx-auto mt-3 underline" onClick={() => location.reload()}>Try again</button>}
   </div>;
-  return <BusinessContext.Provider value={data}><Store data={data} onChange={setData} /></BusinessContext.Provider>;
+  return <BusinessContext.Provider value={data}>
+    {intro && <Intro onDone={() => setIntro(false)} />}
+    <Store data={data} onChange={setData} />
+  </BusinessContext.Provider>;
 }
 
 function Store({data, onChange}: {data: Business; onChange: (data: Business) => void}) {
