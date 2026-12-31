@@ -101,7 +101,7 @@ function Panel({title, children, open = false}: {title: string; children: React.
 }
 
 function Order({ index, count, update }: { index: number; count: number; update: (action: 'up' | 'remove') => void }) {
-  return <div className="flex gap-4 text-xs font-semibold items-center">
+  return <div className="flex gap-4 text-xs font-semibold items-center max-md:text-[13px] max-md:[&>button]:min-h-10">
     {index > 0 && <button type="button" onClick={() => update('up')}>Move up</button>}
     {count > 1 && <button type="button" className="text-red-700" onClick={() => update('remove')}>Remove</button>}
   </div>;
@@ -221,6 +221,10 @@ export function RecordEditor({target, data, close, apply}: {
     setRow(old => ({...old, ...patch}));
     if (error) { setError(''); setInvalidField(''); }
   };
+  // The field to fix may be scrolled out of sight on a small screen.
+  useEffect(() => {
+    if (invalidField) dialog.current?.querySelector('[aria-invalid=true]')?.scrollIntoView({ block: 'center' });
+  }, [invalidField, error]);
   const title = (id ? 'Edit ' : 'Add ') + ({items:'rental item', categories:'category', locations:'branch'}[kind]);
 
   function save(addAnother: boolean) {
@@ -357,7 +361,7 @@ export function RecordEditor({target, data, close, apply}: {
     save(false);
   }
 
-  return <dialog ref={dialog} className="editor record" data-testid="record-editor-dialog" onCancel={close}>
+  return <dialog ref={dialog} className="editor record" data-testid="record-editor-dialog" onClose={close}>
     <form onSubmit={submit} noValidate>
       <header className="flex justify-between items-center">
         <div>
@@ -446,14 +450,14 @@ export function RecordEditor({target, data, close, apply}: {
           <Check label="Visible on website" value={row.active} change={active => set({active})}/>
         </div>
       </div>
-      {error && (
-        <p role="alert" data-testid="record-editor-error"
-          className="mx-6 mb-4 rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-800">
-          {error}
-        </p>
-      )}
       <footer className="flex flex-wrap items-center justify-end gap-3">
-        <button type="button" onClick={close} className="mr-auto px-3 py-2 text-[14px] font-medium text-[#5B6A62] hover:text-[#173E34]">
+        {error && (
+          <p role="alert" data-testid="record-editor-error"
+            className="w-full rounded-lg bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-[13px] font-medium text-rose-800">
+            {error}
+          </p>
+        )}
+        <button type="button" onClick={close} className="record-cancel mr-auto px-3 py-2 text-[14px] font-medium text-[#5B6A62] hover:text-[#173E34]">
           {addedCount > 0 ? 'Done' : 'Cancel'}
         </button>
         {canAddMultiple && (

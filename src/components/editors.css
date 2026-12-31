@@ -39,8 +39,6 @@
 @media (max-width: 639px) {
   .editor .fields { grid-template-columns: 1fr; padding: 6px 16px 16px; gap: 14px; }
   .record header, .record footer { padding: 14px 16px; }
-  .staff .publish { padding: 8px 14px; gap: 10px; }
   .staff .publish > span { width: 100%; }
-  .staff > div > header select { max-width: 125px; }
-  .staff > div > header h1 { display: none; }
+  .staff .publish > button { flex: 1; min-height: 44px; }
 }

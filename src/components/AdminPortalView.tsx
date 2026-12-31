@@ -67,6 +67,8 @@ import {
 import { WebsiteEditor, RecordEditor, EditorTarget } from './BusinessEditors';
 import { computeItemAvailability, formatCurrency, UNIT_LABELS } from '../utils/availability';
 import { getBookingReturnAlert, ReturnAlertInfo } from '../utils/returnAlerts';
+import { AdminNav, AdminNavItem } from './AdminNav';
+import { Sheet } from './Sheet';
 import { Logo } from './Logo';
 import { StatusBadge } from './StatusBadge';
 import { ItemMedia } from './ItemMedia';
@@ -85,6 +87,12 @@ const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
   OPERATIONS_STAFF: 'Operations Staff',
   MAINTENANCE_STAFF: 'Maintenance Staff',
 };
+
+const ADMIN_TABS: AdminTab[] = [
+  'dashboard', 'bookings', 'inventory', 'catalog', 'calendar', 'maintenance', 'website', 'locations', 'staff', 'audit',
+];
+const SUPER_ADMIN_TABS: AdminTab[] = ['website', 'locations', 'staff'];
+const isCompact = () => window.matchMedia('(max-width: 1023px)').matches;
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -223,6 +231,24 @@ export function AdminPortalView(props: AdminPortalViewProps) {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+
+  // On phones the confirmation floats over the page, so it clears itself.
+  React.useEffect(() => {
+    if (!published || !isCompact()) return;
+    const timer = setTimeout(() => setPublished(false), 6000);
+    return () => clearTimeout(timer);
+  }, [published]);
+
+  // Let the page shrink above the on-screen keyboard, so a form's buttons are never hidden behind it.
+  React.useEffect(() => {
+    const viewport = document.querySelector<HTMLMetaElement>('meta[name=viewport]');
+    if (!viewport) return;
+    const original = viewport.content;
+    viewport.content = original + ', interactive-widget=resizes-content';
+    return () => {
+      viewport.content = original;
+    };
+  }, []);
 
   const applyServerInventoryUpdate = (
     updatedRows?: LocationInventoryRecord[],
@@ -366,7 +392,7 @@ export function AdminPortalView(props: AdminPortalViewProps) {
               <div
                 role="status"
                 data-testid="published-banner"
-                className="bg-emerald-50 text-emerald-900 border-b border-emerald-200 text-sm py-3 px-6 flex items-center justify-between gap-3"
+                className="staff-toast bg-emerald-50 text-emerald-900 border-b border-emerald-200 text-sm py-3 px-4 lg:px-6 flex items-center justify-between gap-3"
               >
                 <span className="flex items-center gap-2 font-medium">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700" />
@@ -466,7 +492,31 @@ function Portal({
     [calendarStart]
   );
 
-  const [tab, setTab] = useState<AdminTab>(isSuperAdmin ? 'catalog' : 'dashboard');
+  // The section lives in the address (/admin#bookings), so a reload or the phone's back button keeps your place.
+  const tabFromUrl = () =>
+    ADMIN_TABS.find(
+      (id) =>
+        window.location.hash === `#${id}` &&
+        (isSuperAdmin || !SUPER_ADMIN_TABS.includes(id)) &&
+        (id !== 'staff' || isPostgres)
+    );
+  const homeTab: AdminTab = isSuperAdmin && !isCompact() ? 'catalog' : 'dashboard';
+  const [tab, setTab] = useState<AdminTab>(() => tabFromUrl() || homeTab);
+  const [catalogPane, setCatalogPane] = useState<'items' | 'categories'>('items');
+  const openTab = (next: AdminTab) => {
+    if (next !== tab) window.history.pushState(null, '', `/admin#${next}`);
+    setTab(next);
+    setActionError('');
+    setActionNotice('');
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  React.useEffect(() => {
+    const onHistory = () => {
+      if (window.location.pathname === '/admin') setTab(tabFromUrl() || homeTab);
+    };
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  });
   const [locationFilter, setLocationFilterState] = useState<string>(assignedLocationId || 'ALL');
   const setLocationFilter = (next: string) => {
     setLocationFilterState(assignedLocationId || next);
@@ -521,6 +571,7 @@ function Portal({
   // Modals
   const [rejectModalId, setRejectModalId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectError, setRejectError] = useState('');
   const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelModalError, setCancelModalError] = useState('');
@@ -531,6 +582,24 @@ function Portal({
   const flashNotice = (msg: string) => {
     setActionError('');
     setActionNotice(msg);
+  };
+  React.useEffect(() => {
+    if (!actionNotice || !isCompact()) return;
+    const timer = setTimeout(() => setActionNotice(''), 5000);
+    return () => clearTimeout(timer);
+  }, [actionNotice]);
+
+  const [syncing, setSyncing] = useState(false);
+  const syncNow = async () => {
+    setSyncing(true);
+    try {
+      await Promise.all([onRefreshOps?.(), dirty ? undefined : refreshFromServer()]);
+      flashNotice('Synced latest data from Supabase.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to sync. Check your connection and try again.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
   // Per-branch rollups
@@ -704,16 +773,16 @@ function Portal({
     });
   }, [combinedAuditLogs, locationFilter, auditActionFilter, auditSearch]);
 
-  const navItems: Array<{ id: AdminTab; label: string; icon: React.ElementType; badge?: number }> = [
+  const navItems: AdminNavItem[] = [
     ...(isSuperAdmin ? [{ id: 'website' as AdminTab, label: 'Website', icon: PanelsTopLeft }] : []),
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'catalog', label: 'Catalog & Items', icon: PackagePlus, badge: items.filter((i) => i.active).length },
+    { id: 'catalog', label: 'Catalog & Items', short: 'Catalog', icon: PackagePlus, badge: items.filter((i) => i.active).length },
     { id: 'bookings', label: 'Bookings', icon: ClipboardList, badge: pendingApprovals.length + returnAlertsList.length },
-    { id: 'calendar', label: 'Availability Calendar', icon: CalendarDays },
-    { id: 'inventory', label: 'Branch Stock', icon: Boxes },
+    { id: 'calendar', label: 'Availability Calendar', short: 'Calendar', icon: CalendarDays },
+    { id: 'inventory', label: 'Branch Stock', short: 'Stock', icon: Boxes },
     { id: 'maintenance', label: 'Maintenance', icon: Wrench, badge: openMaintCount },
     ...(isSuperAdmin ? [{ id: 'locations' as AdminTab, label: 'Locations', icon: MapPin }] : []),
-    ...(isSuperAdmin && isPostgres ? [{ id: 'staff' as AdminTab, label: 'Staff Accounts', icon: Users }] : []),
+    ...(isSuperAdmin && isPostgres ? [{ id: 'staff' as AdminTab, label: 'Staff Accounts', short: 'Staff', icon: Users }] : []),
     { id: 'audit', label: 'Audit Log', icon: FileText },
   ];
 
@@ -734,7 +803,7 @@ function Portal({
     if (!rejectModalId) return;
     const trimmed = rejectReason.trim();
     if (!trimmed) {
-      setActionError('Enter a rejection reason before confirming.');
+      setRejectError('Enter a rejection reason before confirming.');
       return;
     }
     const id = rejectModalId;
@@ -745,6 +814,7 @@ function Portal({
     );
     setRejectModalId(null);
     setRejectReason('');
+    setRejectError('');
   };
 
   const handleConfirmCancel = async () => {
@@ -788,7 +858,9 @@ function Portal({
     }
   };
 
+  const activeNav = navItems.find((n) => n.id === tab);
   const showBranchBar = tab !== 'website';
+  const branchFilterApplies = !['website', 'locations', 'staff'].includes(tab);
   const showBranchCards = tab === 'dashboard' || tab === 'inventory';
   const activeLocName =
     locationFilter === 'ALL'
@@ -812,12 +884,7 @@ function Portal({
                 <button
                   key={item.id}
                   data-testid={`admin-nav-${item.id}`}
-                  onClick={() => {
-                    setTab(item.id);
-                    setActionError('');
-                    setActionNotice('');
-                    window.scrollTo(0, 0);
-                  }}
+                  onClick={() => openTab(item.id)}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[14px] font-medium transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#235945] text-white shadow-sm'
@@ -886,17 +953,11 @@ function Portal({
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 bg-white border-b border-[#DDE3DC] px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white border-b border-[#DDE3DC] px-4 sm:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 lg:gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={onExitAdmin}
-              className="lg:hidden inline-flex items-center gap-1 text-[13px] font-medium text-[#173E34] border border-[#DDE3DC] px-2.5 py-1.5 rounded-lg shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Site
-            </button>
             <h1 className="text-[18px] sm:text-[20px] font-semibold text-[#173E34] truncate">
-              {navItems.find((n) => n.id === tab)?.label}
+              <span className="lg:hidden">{activeNav?.short || activeNav?.label}</span>
+              <span className="hidden lg:inline">{activeNav?.label}</span>
             </h1>
             <span
               data-testid="storage-status-badge"
@@ -913,7 +974,18 @@ function Portal({
               {isPostgres ? 'Connected to Supabase' : 'Local Demo Store'}
             </span>
           </div>
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+            {onRefreshOps && isPostgres && (
+              <button
+                type="button"
+                aria-label="Sync live data"
+                disabled={syncing}
+                onClick={syncNow}
+                className="lg:hidden w-10 h-10 inline-flex items-center justify-center rounded-lg text-[#173E34]"
+              >
+                <RefreshCw className={`w-[18px] h-[18px] ${syncing ? 'animate-spin' : ''}`} />
+              </button>
+            )}
             {assignedLocationId ? (
               <span className="inline-flex items-center gap-1.5 h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]">
                 <MapPin className="w-3.5 h-3.5" />
@@ -925,9 +997,11 @@ function Portal({
                 data-testid="admin-location-select"
                 value={locationFilter}
                 onChange={(e) => setLocationFilter(e.target.value)}
-                className="h-9 rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-3 text-[13px] font-semibold text-[#173E34]"
+                className={`${
+                  branchFilterApplies ? '' : 'hidden lg:block'
+                } h-10 lg:h-9 max-w-[10.5rem] lg:max-w-none rounded-lg border border-[#DDE3DC] bg-[#F7F9F5] px-2.5 lg:px-3 text-[13px] font-semibold text-[#173E34]`}
               >
-                <option value="ALL">All locations ({LOCATIONS.length})</option>
+                <option value="ALL">All branches</option>
                 {LOCATIONS.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.name} ({l.code})
@@ -946,51 +1020,17 @@ function Portal({
                 </div>
               </div>
             </div>
-            {authRequired && currentUser && (
-              <button
-                type="button"
-                aria-label="Sign out"
-                onClick={() => void onLogout()}
-                className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3DC] text-[12px] font-semibold text-[#173E34]"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Out
-              </button>
-            )}
           </div>
         </header>
 
-        <div className="lg:hidden flex overflow-x-auto gap-1.5 px-4 py-2 bg-white border-b border-[#DDE3DC]">
-          <span
-            className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-              isPostgres
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-slate-100 text-slate-700 border-slate-200'
-            }`}
-          >
-            {isPostgres ? 'Supabase' : 'Local Store'}
-          </span>
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setTab(item.id)}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-[13px] font-medium ${
-                tab === item.id ? 'bg-[#173E34] text-white' : 'bg-[#F3F6F1] text-[#5B6A62]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
         {banner}
 
-        <main className="p-4 sm:p-8 space-y-6 w-full">
+        <main className="p-4 sm:p-8 flex flex-col gap-4 sm:gap-6 w-full">
           {(actionError || actionNotice) && (
             <div
               role={actionError ? 'alert' : 'status'}
               data-testid={actionError ? 'admin-action-error' : 'admin-action-notice'}
-              className={`rounded-xl border px-4 py-3 text-[13px] flex items-center justify-between gap-3 ${
+              className={`staff-toast rounded-xl border px-4 py-3 text-[13px] flex items-center justify-between gap-3 ${
                 actionError
                   ? 'bg-rose-50 border-rose-200 text-rose-800'
                   : 'bg-emerald-50 border-emerald-200 text-emerald-900'
@@ -1019,8 +1059,8 @@ function Portal({
 
           {/* BRANCH SELECTOR BAR */}
           {showBranchBar && tab !== 'staff' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className={tab === 'dashboard' ? 'space-y-4 order-last lg:order-none' : 'space-y-4 hidden lg:block'}>
+              <div className="hidden lg:flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Branch filter">
                   {!assignedLocationId && (
                     <button
@@ -1071,13 +1111,11 @@ function Portal({
                 {onRefreshOps && isPostgres && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      await Promise.all([onRefreshOps(), dirty ? Promise.resolve() : refreshFromServer()]);
-                      flashNotice('Synced latest data from Supabase.');
-                    }}
+                    disabled={syncing}
+                    onClick={syncNow}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3DC] bg-white text-[12px] font-semibold text-[#173E34] hover:bg-[#F7F9F5]"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
                     Sync Live Data
                   </button>
                 )}
@@ -1085,7 +1123,7 @@ function Portal({
 
               {/* BRANCH OVERVIEW CARDS */}
               {showBranchCards && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                <div className="branch-cards swipe grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                   {!assignedLocationId && (
                     <button
                       type="button"
@@ -1198,9 +1236,24 @@ function Portal({
 
           {/* LIVE CATALOG & ITEM MANAGER */}
           {tab === 'catalog' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
+            <div className="space-y-3 md:space-y-6">
+              <div className="md:hidden grid grid-cols-2 rounded-xl border border-[#DDE3DC] bg-white p-1" role="group" aria-label="Show">
+                {(['items', 'categories'] as const).map((pane) => (
+                  <button
+                    key={pane}
+                    type="button"
+                    aria-pressed={catalogPane === pane}
+                    onClick={() => setCatalogPane(pane)}
+                    className={`min-h-10 rounded-lg text-[14px] font-semibold ${
+                      catalogPane === pane ? 'bg-[#173E34] text-white' : 'text-[#5B6A62]'
+                    }`}
+                  >
+                    {pane === 'items' ? `Items (${items.length})` : `Categories (${categories.length})`}
+                  </button>
+                ))}
+              </div>
+              <div className="md:bg-white md:rounded-xl md:border border-[#DDE3DC] md:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="hidden md:block">
                   <h2 className="text-[17px] font-semibold text-[#173E34]">Rental catalog</h2>
                   <p className="text-[13px] text-[#5B6A62] mt-0.5">
                     Add single or multiple categories and items with opening stock across{' '}
@@ -1208,11 +1261,13 @@ function Portal({
                   </p>
                 </div>
                 {isSuperAdmin ? (
-                  <div className="flex flex-wrap gap-2.5 shrink-0">
+                  <div className="flex flex-wrap gap-2.5 shrink-0 max-md:w-full max-md:[&>button]:w-full max-md:[&>button]:min-h-12 max-md:[&>button]:justify-center">
                     <button
                       data-testid="add-category-btn"
                       onClick={() => setTarget({ kind: 'categories' })}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#173E34] text-[#173E34] hover:bg-[#173E34]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer"
+                      className={`${
+                        catalogPane === 'items' ? 'hidden md:inline-flex' : 'inline-flex'
+                      } items-center gap-1.5 rounded-lg border border-[#173E34] text-[#173E34] hover:bg-[#173E34]/5 px-3.5 py-2 text-[13px] font-semibold cursor-pointer`}
                     >
                       <FolderPlus className="w-4 h-4" />
                       Add Category
@@ -1220,7 +1275,9 @@ function Portal({
                     <button
                       data-testid="add-item-btn"
                       onClick={() => setTarget({ kind: 'items' })}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer"
+                      className={`${
+                        catalogPane === 'items' ? 'inline-flex' : 'hidden md:inline-flex'
+                      } items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold cursor-pointer`}
                     >
                       <PackagePlus className="w-4 h-4" />
                       Add Rental Item
@@ -1235,8 +1292,12 @@ function Portal({
               </div>
 
               {/* Categories Bar */}
-              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5">
-                <h3 className="text-[14px] font-semibold text-[#173E34] mb-3">
+              <div
+                className={`bg-white rounded-xl border border-[#DDE3DC] p-3 md:p-5 ${
+                  catalogPane === 'items' ? 'hidden md:block' : ''
+                }`}
+              >
+                <h3 className="hidden md:block text-[14px] font-semibold text-[#173E34] mb-3">
                   Categories ({categories.length})
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
@@ -1284,7 +1345,8 @@ function Portal({
                                 ),
                               })
                             }
-                            className="text-[#173E34] cursor-pointer shrink-0"
+                            className="toggle text-[#173E34] cursor-pointer shrink-0"
+                            aria-label={`${cat.active ? 'Hide' : 'Show'} ${cat.name} on the website`}
                             title={cat.active ? 'Hide from storefront' : 'Show on storefront'}
                           >
                             {cat.active ? (
@@ -1301,9 +1363,13 @@ function Portal({
               </div>
 
               {/* Items Table */}
-              <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
+              <div
+                className={`panel bg-white rounded-xl border border-[#DDE3DC] overflow-hidden ${
+                  catalogPane === 'categories' ? 'hidden md:block' : ''
+                }`}
+              >
+                <div className="tools px-5 py-4 border-b border-[#DDE3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="hidden md:block">
                     <h3 className="text-[15px] font-semibold text-[#173E34]">
                       All Rental Items ({filteredCatalogItems.length} of {items.length})
                     </h3>
@@ -1311,7 +1377,7 @@ function Portal({
                       Hidden categories also hide their items
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="tools-row flex flex-wrap gap-2">
                     <select
                       aria-label="Filter items by category"
                       value={catalogCategoryFilter}
@@ -1325,7 +1391,7 @@ function Portal({
                         </option>
                       ))}
                     </select>
-                    <div className="relative w-full sm:w-56">
+                    <div className="search relative w-full sm:w-56">
                       <Search className="w-4 h-4 text-[#5B6A62] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         value={catalogSearch}
@@ -1337,7 +1403,7 @@ function Portal({
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]">
+                  <table className="rows rows-catalog w-full text-[13px]">
                     <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                       <tr>
                         <th className="text-left px-5 py-3 font-semibold">Item</th>
@@ -1358,7 +1424,7 @@ function Portal({
                             data-testid={`catalog-item-${item.code}`}
                             className={`hover:bg-[#F7F9F5] ${!item.active ? 'opacity-60' : ''}`}
                           >
-                            <td className="px-5 py-3">
+                            <td className="c-id px-5 py-3">
                               <div className="flex items-center gap-3">
                                 <div className="w-10 h-10 rounded-lg overflow-hidden border border-[#DDE3DC] shrink-0">
                                   <ItemMedia
@@ -1370,15 +1436,18 @@ function Portal({
                                 </div>
                                 <div>
                                   <div className="font-semibold text-[#173E34]">{item.name}</div>
-                                  <div className="text-[12px] text-[#5B6A62]">{item.code}</div>
+                                  <div className="text-[12px] text-[#5B6A62]">
+                                    {item.code}
+                                    <span className="lg:hidden"> · {cat?.name || 'Uncategorized'}</span>
+                                  </div>
                                 </div>
                               </div>
                             </td>
-                            <td className="px-4 py-3">{cat?.name || 'Uncategorized'}</td>
-                            <td className="px-4 py-3 font-medium">
+                            <td className="skip px-4 py-3">{cat?.name || 'Uncategorized'}</td>
+                            <td className="skip px-4 py-3 font-medium">
                               {UNIT_LABELS[item.unit].plural}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="c-where px-4 py-3">
                               <div className="flex flex-wrap gap-1 tabular-nums text-[11px]">
                                 {LOCATIONS.filter((l) => locationFilter === 'ALL' || l.id === locationFilter).map((l) => {
                                   const rec = inventory.find((r) => r.locationId === l.id && r.itemId === item.id);
@@ -1395,13 +1464,13 @@ function Portal({
                                 })}
                               </div>
                             </td>
-                            <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                            <td className="c-daily px-4 py-3 text-right font-semibold tabular-nums">
                               {formatCurrency(item.dailyRate)}
                             </td>
-                            <td className="px-4 py-3 text-right tabular-nums text-[#5B6A62]">
+                            <td className="c-hourly px-4 py-3 text-right tabular-nums text-[#5B6A62]">
                               {formatCurrency(item.hourlyRate)}
                             </td>
-                            <td className="px-4 py-3 text-center whitespace-nowrap">
+                            <td className="c-act px-4 py-3 text-center whitespace-nowrap">
                               {isSuperAdmin ? (
                                 <>
                                   <button
@@ -1454,10 +1523,12 @@ function Portal({
           {/* DASHBOARD */}
           {tab === 'dashboard' && (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-2 xl:grid-cols-5 gap-2.5 sm:gap-4">
                 {[
                   {
                     label: 'Active Rental Items',
+                    open: () => openTab('catalog'),
+                    className: 'hidden xl:flex',
                     val: items.filter((i) => i.active).length,
                     sub: `${categories.filter((c) => c.active).length} active categories`,
                     icon: PackagePlus,
@@ -1465,6 +1536,10 @@ function Portal({
                   },
                   {
                     label: 'Pending Approvals',
+                    open: () => {
+                      setBookingStatusFilter('PENDING_APPROVAL');
+                      openTab('bookings');
+                    },
                     val: pendingApprovals.length,
                     sub: locationFilter === 'ALL' ? 'Across all branches' : `At ${activeLocName}`,
                     icon: Clock,
@@ -1472,6 +1547,10 @@ function Portal({
                   },
                   {
                     label: 'Returns Due / Overdue',
+                    open: () => {
+                      setBookingStatusFilter('RETURNS_DUE');
+                      openTab('bookings');
+                    },
                     val: returnAlertsList.length,
                     sub:
                       overdueReturnsCount > 0
@@ -1485,6 +1564,10 @@ function Portal({
                   },
                   {
                     label: 'Active / Confirmed',
+                    open: () => {
+                      setBookingStatusFilter('ACTIVE');
+                      openTab('bookings');
+                    },
                     val: activeConfirmed,
                     sub: 'Reserved across dates',
                     icon: CheckCircle2,
@@ -1492,15 +1575,20 @@ function Portal({
                   },
                   {
                     label: 'Open Maintenance',
+                    open: () => openTab('maintenance'),
                     val: openMaintCount,
                     sub: 'Units held from rental',
                     icon: Wrench,
                     accent: 'text-rose-700 bg-rose-50 border-rose-200',
                   },
                 ].map((kpi) => (
-                  <div
+                  <button
                     key={kpi.label}
-                    className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex items-start justify-between"
+                    type="button"
+                    onClick={kpi.open}
+                    className={`text-left bg-white hover:border-[#173E34]/50 rounded-xl border border-[#DDE3DC] p-3.5 sm:p-5 items-start justify-between cursor-pointer ${
+                      kpi.className || 'flex'
+                    }`}
                   >
                     <div>
                       <p className="text-[13px] font-medium text-[#5B6A62]">{kpi.label}</p>
@@ -1509,10 +1597,10 @@ function Portal({
                       </p>
                       <p className="text-[12px] text-[#5B6A62] mt-2">{kpi.sub}</p>
                     </div>
-                    <div className={`p-2.5 rounded-xl border ${kpi.accent}`}>
-                      <kpi.icon className="w-5 h-5" />
+                    <div className={`p-2 sm:p-2.5 rounded-xl border shrink-0 ${kpi.accent}`}>
+                      <kpi.icon className="w-4 h-4 sm:w-5 sm:h-5" />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
 
@@ -1527,7 +1615,7 @@ function Portal({
                       <BellRing className="w-4 h-4 text-amber-700" />
                       Upcoming &amp; Overdue Returns
                     </h2>
-                    <p className="text-[13px] text-[#5B6A62]">
+                    <p className="hidden md:block text-[13px] text-[#5B6A62]">
                       Active bookings due within 2 days or past return date ({activeLocName}).
                     </p>
                   </div>
@@ -1549,9 +1637,9 @@ function Portal({
                         type="button"
                         onClick={() => {
                           setBookingStatusFilter('RETURNS_DUE');
-                          setTab('bookings');
+                          openTab('bookings');
                         }}
-                        className="text-[12px] font-semibold text-[#173E34] underline cursor-pointer"
+                        className="tap text-[12px] max-md:text-[13px] font-semibold text-[#173E34] underline cursor-pointer"
                       >
                         View all
                       </button>
@@ -1564,7 +1652,7 @@ function Portal({
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[13px]">
+                    <table className="rows rows-returns w-full text-[13px]">
                       <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                         <tr>
                           <th className="text-left px-5 py-2.5 font-semibold">Booking #</th>
@@ -1586,7 +1674,7 @@ function Portal({
                                 : 'bg-amber-50/25 hover:bg-amber-50/50'
                             }
                           >
-                            <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums">
+                            <td className="c-id px-5 py-3 font-semibold text-[#173E34] tabular-nums">
                               <button
                                 type="button"
                                 onClick={() => setDetailBookingId(bk.id)}
@@ -1595,14 +1683,16 @@ function Portal({
                                 {bk.bookingNumber}
                               </button>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="c-who px-4 py-3">
                               <div className="font-medium text-[#173E34]">{bk.customerName}</div>
-                              <div className="text-[11px] text-[#5B6A62]">{bk.customerPhone}</div>
+                              <a href={`tel:${bk.customerPhone}`} className="text-[11px] text-[#5B6A62] hover:underline">
+                                {bk.customerPhone}
+                              </a>
                             </td>
-                            <td className="px-4 py-3 tabular-nums whitespace-nowrap">
+                            <td className="c-when px-4 py-3 tabular-nums whitespace-nowrap">
                               {bk.displayTo}
                             </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
+                            <td className="c-where px-4 py-3 whitespace-nowrap">
                               <span
                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                                   alert.severity === 'OVERDUE'
@@ -1616,10 +1706,10 @@ function Portal({
                                 {alert.label}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="c-state px-4 py-3">
                               <StatusBadge status={bk.status} />
                             </td>
-                            <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
+                            <td className="c-act px-5 py-3 text-right whitespace-nowrap space-x-1.5">
                               <button
                                 type="button"
                                 data-testid={`view-booking-${bk.bookingNumber}`}
@@ -1688,7 +1778,7 @@ function Portal({
                 <div className="px-5 py-4 border-b border-[#DDE3DC] flex items-center justify-between">
                   <div>
                     <h2 className="text-[16px] font-semibold text-[#173E34]">Approval Work Queue</h2>
-                    <p className="text-[13px] text-[#5B6A62]">
+                    <p className="hidden md:block text-[13px] text-[#5B6A62]">
                       Review multi-item tent house booking requests ({activeLocName}).
                     </p>
                   </div>
@@ -1702,7 +1792,7 @@ function Portal({
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[14px]">
+                    <table className="rows rows-approvals w-full text-[14px]">
                       <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                         <tr>
                           <th className="text-left px-5 py-3 font-semibold">Booking #</th>
@@ -1716,7 +1806,7 @@ function Portal({
                       <tbody className="divide-y divide-[#EDF1EB]">
                         {pendingApprovals.map((bk) => (
                           <tr key={bk.id} className="hover:bg-[#F7F9F5]">
-                            <td className="px-5 py-3.5 font-semibold text-[#173E34] tabular-nums">
+                            <td className="c-id px-5 py-3.5 font-semibold text-[#173E34] tabular-nums">
                               <button
                                 type="button"
                                 onClick={() => setDetailBookingId(bk.id)}
@@ -1725,22 +1815,22 @@ function Portal({
                                 {bk.bookingNumber}
                               </button>
                             </td>
-                            <td className="px-5 py-3.5">
+                            <td className="c-who px-5 py-3.5">
                               <div className="font-medium text-[#173E34]">{bk.customerName}</div>
                               <div className="text-[12px] text-[#5B6A62]">
                                 {bk.items.length} line items · {bk.outboundMethod}
                               </div>
                             </td>
-                            <td className="px-5 py-3.5">
+                            <td className="c-where px-5 py-3.5">
                               {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
                             </td>
-                            <td className="px-5 py-3.5 tabular-nums text-[13px]">
+                            <td className="c-when px-5 py-3.5 tabular-nums text-[13px]">
                               {bk.displayFrom} → {bk.displayTo}
                             </td>
-                            <td className="px-5 py-3.5 text-right font-semibold tabular-nums">
+                            <td className="c-total px-5 py-3.5 text-right font-semibold tabular-nums">
                               {formatCurrency(bk.estimatedTotal)}
                             </td>
-                            <td className="px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
+                            <td className="c-act px-5 py-3.5 text-right space-x-2 whitespace-nowrap">
                               <button
                                 type="button"
                                 data-testid={`view-booking-${bk.bookingNumber}`}
@@ -1767,6 +1857,7 @@ function Portal({
                                 onClick={() => {
                                   setRejectModalId(bk.id);
                                   setRejectReason('');
+                                  setRejectError('');
                                 }}
                                 className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[13px] font-semibold cursor-pointer"
                               >
@@ -1781,7 +1872,7 @@ function Portal({
                 )}
               </div>
 
-              <div className="bg-amber-50/70 rounded-xl border border-amber-200 p-4 flex items-start gap-3 text-[14px] text-amber-900">
+              <div className="hidden lg:flex bg-amber-50/70 rounded-xl border border-amber-200 p-4 items-start gap-3 text-[14px] text-amber-900">
                 <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" />
                 <div>
                   <strong>Multi-Branch Tip:</strong> Select <strong>Vijayawada</strong>,{' '}
@@ -1794,10 +1885,10 @@ function Portal({
 
           {/* BOOKINGS TABLE */}
           {tab === 'bookings' && (
-            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#DDE3DC] space-y-3">
+            <div className="panel bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="tools px-5 py-4 border-b border-[#DDE3DC] space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <h2 className="text-[16px] font-semibold text-[#173E34]">
+                  <h2 className="hidden md:block text-[16px] font-semibold text-[#173E34]">
                     Bookings ({filteredBookings.length})
                   </h2>
                   <div className="relative w-full sm:w-64">
@@ -1810,7 +1901,7 @@ function Portal({
                     />
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="chips swipe flex flex-wrap gap-1.5">
                   {(
                     [
                       ['ALL', 'All'],
@@ -1842,7 +1933,7 @@ function Portal({
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]">
+                  <table className="rows rows-bookings w-full text-[13px]">
                     <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                       <tr>
                         <th className="text-left px-5 py-3 font-semibold">Booking #</th>
@@ -1861,7 +1952,7 @@ function Portal({
                           data-testid={`booking-row-${bk.bookingNumber}`}
                           className="hover:bg-[#F7F9F5]"
                         >
-                          <td className="px-5 py-3 font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                          <td className="c-id px-5 py-3 font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => setDetailBookingId(bk.id)}
@@ -1870,14 +1961,16 @@ function Portal({
                               {bk.bookingNumber}
                             </button>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="c-who px-4 py-3">
                             <div className="font-medium text-[#173E34]">{bk.customerName}</div>
-                            <div className="text-[11px] text-[#5B6A62]">{bk.customerPhone}</div>
+                            <a href={`tel:${bk.customerPhone}`} className="text-[11px] text-[#5B6A62] hover:underline">
+                              {bk.customerPhone}
+                            </a>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="c-where px-4 py-3">
                             {LOCATIONS.find((l) => l.id === bk.locationId)?.name}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-[#5B6A62] whitespace-nowrap">
+                          <td className="c-when px-4 py-3 tabular-nums text-[#5B6A62] whitespace-nowrap">
                             <div>{bk.displayFrom} → {bk.displayTo}</div>
                             {returnAlertByBookingId.has(bk.id) && (() => {
                               const alert = returnAlertByBookingId.get(bk.id)!;
@@ -1897,13 +1990,13 @@ function Portal({
                               );
                             })()}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="c-state px-4 py-3">
                             <StatusBadge status={bk.status} />
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold tabular-nums">
+                          <td className="c-total px-4 py-3 text-right font-semibold tabular-nums">
                             {formatCurrency(bk.estimatedTotal)}
                           </td>
-                          <td className="px-5 py-3 text-right whitespace-nowrap space-x-1.5">
+                          <td className="c-act px-5 py-3 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"
                               data-testid={`view-details-${bk.bookingNumber}`}
@@ -1934,6 +2027,7 @@ function Portal({
                                   onClick={() => {
                                     setRejectModalId(bk.id);
                                     setRejectReason('');
+                                    setRejectError('');
                                   }}
                                   className="px-2.5 py-1 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 text-[12px] font-semibold"
                                 >
@@ -2031,23 +2125,23 @@ function Portal({
 
           {/* CALENDAR */}
           {tab === 'calendar' && (
-            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-wrap items-center justify-between gap-3">
+            <div className="panel bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="tools px-5 py-4 border-b border-[#DDE3DC] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-[16px] font-semibold text-[#173E34]">
-                    Availability Matrix —{' '}
+                    <span className="hidden md:inline">Availability Matrix — </span>
                     {locationFilter === 'ALL'
                       ? LOCATIONS[0].name
                       : LOCATIONS.find((l) => l.id === locationFilter)?.name}
                   </h2>
                   {locationFilter === 'ALL' && (
-                    <p className="text-[12px] text-[#5B6A62]">
+                    <p className="hidden lg:block text-[12px] text-[#5B6A62]">
                       Showing {LOCATIONS[0].name}. Pick a branch pill above to inspect another godown.
                     </p>
                   )}
                 </div>
                 <label className="text-[13px] font-medium text-[#5B6A62] flex items-center gap-2">
-                  Starting on
+                  <span className="max-md:sr-only">Starting on</span>
                   <input
                     type="date"
                     className="border border-[#DDE3DC] px-2.5 py-1 rounded-lg text-[#173E34]"
@@ -2058,8 +2152,8 @@ function Portal({
                   />
                 </label>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
+              <div className="md:overflow-x-auto">
+                <table className="rows rows-days w-full text-[13px]">
                   <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Item</th>
@@ -2119,9 +2213,9 @@ function Portal({
 
           {/* BRANCH STOCK */}
           {tab === 'inventory' && (
-            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div>
+            <div className="panel bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="tools px-5 py-4 border-b border-[#DDE3DC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="hidden md:block">
                   <h2 className="text-[16px] font-semibold text-[#173E34]">
                     Branch stock — {activeLocName}
                   </h2>
@@ -2131,7 +2225,7 @@ function Portal({
                     {isPostgres ? ' in Supabase' : ''}.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="tools-row flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Filter stock by category"
                     value={inventoryCategoryFilter}
@@ -2145,7 +2239,7 @@ function Portal({
                       </option>
                     ))}
                   </select>
-                  <div className="relative w-full sm:w-52">
+                  <div className="search relative w-full sm:w-52">
                     <Search className="w-4 h-4 text-[#5B6A62] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       value={inventorySearch}
@@ -2162,7 +2256,7 @@ function Portal({
                         fromLocationId: locationFilter === 'ALL' ? LOCATIONS[0]?.id : locationFilter,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold"
+                    className="max-md:hidden inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white text-[13px] font-semibold"
                   >
                     <ArrowLeftRight className="w-4 h-4" />
                     Transfer Stock
@@ -2170,7 +2264,7 @@ function Portal({
                 </div>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
+                <table className={`rows rows-stock w-full text-[13px] ${locationFilter === 'ALL' ? '' : 'one-branch'}`}>
                   <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-5 py-3 font-semibold">Branch</th>
@@ -2202,7 +2296,7 @@ function Portal({
                           data-testid={`stock-row-${r.locationId}-${item?.code || r.itemId}`}
                           className={invalid ? 'stock-invalid' : 'hover:bg-[#F7F9F5]'}
                         >
-                          <td className="px-5 py-2.5 font-medium whitespace-nowrap">
+                          <td className="c-where px-5 py-2.5 font-medium whitespace-nowrap">
                             <span className="inline-flex items-center gap-1.5">
                               <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#EFF3ED] text-[#173E34]">
                                 {loc?.code}
@@ -2210,7 +2304,7 @@ function Portal({
                               {loc?.name}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5">
+                          <td className="c-id px-4 py-2.5">
                             <div className="font-medium text-[#173E34]">{item?.name}</div>
                             <div className="text-[11px] text-[#5B6A62]">
                               {item?.code}
@@ -2232,7 +2326,11 @@ function Portal({
                               adminBlockQty: 'Blocked',
                             }[key];
                             return (
-                              <td key={key} className="px-3 py-2.5 text-right">
+                              <td
+                                key={key}
+                                data-label={{ onHandQty: 'On hand', maintenanceQty: 'Repair', adminBlockQty: 'Blocked' }[key]}
+                                className="px-3 py-2.5 text-right"
+                              >
                                 <input
                                   type="number"
                                   min={0}
@@ -2254,7 +2352,7 @@ function Portal({
                               </td>
                             );
                           })}
-                          <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          <td className="c-state px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                             <span
                               data-testid={`stock-avail-${r.locationId}-${item?.code || r.itemId}`}
                               className={`inline-block px-2 py-0.5 rounded-full text-[12px] font-semibold ${
@@ -2266,22 +2364,25 @@ function Portal({
                               }`}
                             >
                               {Number.isFinite(avail) ? avail.toLocaleString('en-IN') : '—'}
+                              <span className="lg:hidden"> free</span>
                             </span>
                           </td>
-                          <td className="px-5 py-2.5 text-right whitespace-nowrap space-x-1.5">
+                          <td className="c-act px-5 py-2.5 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"
                               disabled={isRowNew}
                               title={isRowNew ? 'Publish this new item first before auditing stock adjustments' : 'Adjust stock with reason'}
                               data-testid={`adjust-stock-${r.locationId}-${item?.code || r.itemId}`}
+                              aria-label={`Adjust ${item?.name} at ${loc?.name}`}
                               onClick={() => setAdjustTarget(r)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[12px] font-semibold text-[#173E34] disabled:opacity-40"
                             >
                               <SlidersHorizontal className="w-3.5 h-3.5" />
-                              Adjust
+                              <span>Adjust</span>
                             </button>
                             <button
                               type="button"
+                              aria-label={`Transfer ${item?.name} from ${loc?.name}`}
                               disabled={isRowNew || avail <= 0 || LOCATIONS.length < 2}
                               title={isRowNew ? 'Publish this new item first before transferring' : 'Transfer stock to another branch'}
                               data-testid={`transfer-stock-${r.locationId}-${item?.code || r.itemId}`}
@@ -2291,7 +2392,7 @@ function Portal({
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[12px] font-semibold text-[#173E34] disabled:opacity-40"
                             >
                               <ArrowLeftRight className="w-3.5 h-3.5" />
-                              Transfer
+                              <span>Transfer</span>
                             </button>
                           </td>
                         </tr>
@@ -2311,8 +2412,8 @@ function Portal({
           {/* MAINTENANCE */}
           {tab === 'maintenance' && (
             <div className="space-y-4">
-              <div className="bg-white rounded-xl border border-[#DDE3DC] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
+              <div className="md:bg-white md:rounded-xl md:border border-[#DDE3DC] md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="hidden md:block">
                   <h2 className="text-[17px] font-semibold text-[#173E34]">
                     Maintenance queue — {activeLocName}
                   </h2>
@@ -2321,7 +2422,7 @@ function Portal({
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex rounded-lg border border-[#DDE3DC] p-0.5 bg-[#F7F9F5]">
+                  <div className="max-md:w-full max-md:[&>button]:flex-1 max-md:[&>button]:min-h-10 flex rounded-lg border border-[#DDE3DC] p-0.5 bg-white md:bg-[#F7F9F5]">
                     {(
                       [
                         ['ALL', 'All'],
@@ -2344,7 +2445,7 @@ function Portal({
                     type="button"
                     data-testid="open-maintenance-modal-btn"
                     onClick={() => setMaintModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold"
+                    className="max-md:w-full max-md:min-h-12 max-md:text-[14px] justify-center inline-flex items-center gap-1.5 rounded-lg bg-[#173E34] hover:bg-[#235945] text-white px-4 py-2 text-[13px] font-semibold"
                   >
                     <Plus className="w-4 h-4" />
                     Log Maintenance
@@ -2410,7 +2511,7 @@ function Portal({
                                   type="button"
                                   disabled={busyActionKey === `maint-${m.id}`}
                                   onClick={() => handleUpdateMaintStatus(m, 'IN_REPAIR')}
-                                  className="flex-1 py-1.5 rounded-lg border border-[#DDE3DC] hover:border-[#173E34] text-[12px] font-semibold text-[#173E34] disabled:opacity-60"
+                                  className="flex-1 max-md:min-h-11 py-1.5 rounded-lg border border-[#DDE3DC] hover:border-[#173E34] text-[12px] font-semibold text-[#173E34] disabled:opacity-60"
                                 >
                                   Start Repair
                                 </button>
@@ -2420,7 +2521,7 @@ function Portal({
                                 data-testid={`mark-repaired-${m.id}`}
                                 disabled={busyActionKey === `maint-${m.id}`}
                                 onClick={() => handleUpdateMaintStatus(m, 'COMPLETED')}
-                                className="flex-1 py-1.5 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
+                                className="flex-1 max-md:min-h-11 py-1.5 rounded-lg bg-[#1F7A52] hover:bg-[#176141] text-white text-[12px] font-semibold disabled:opacity-60"
                               >
                                 {busyActionKey === `maint-${m.id}` ? 'Updating...' : 'Mark Repaired'}
                               </button>
@@ -2438,7 +2539,7 @@ function Portal({
           {/* LOCATIONS */}
           {tab === 'locations' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-4 max-md:[&>button]:shrink-0 max-md:[&>button]:min-h-11">
                 <p className="text-[13px] text-[#5B6A62]">
                   Each active branch maintains its own independent inventory ledger and booking queue.
                 </p>
@@ -2509,7 +2610,7 @@ function Portal({
                     Assign dedicated Branch Manager logins for Vijayawada, Guntur, and Hyderabad.
                   </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 max-md:[&>button]:min-h-11 max-md:[&>button:last-child]:flex-1 max-md:[&>button]:justify-center">
                   <button
                     type="button"
                     onClick={() => void loadStaff()}
@@ -2539,7 +2640,7 @@ function Portal({
 
               <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-[13px]" data-testid="staff-accounts-table">
+                  <table className="rows rows-staff w-full text-[13px]" data-testid="staff-accounts-table">
                     <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                       <tr>
                         <th className="text-left px-5 py-3 font-semibold">Staff Member</th>
@@ -2569,11 +2670,11 @@ function Portal({
                             : null;
                           return (
                             <tr key={member.id} data-testid={`staff-row-${member.email}`} className="hover:bg-[#F7F9F5]">
-                              <td className="px-5 py-3">
+                              <td className="c-id px-5 py-3">
                                 <div className="font-semibold text-[#173E34]">{member.name}</div>
                                 <div className="text-[12px] text-[#5B6A62]">{member.email}</div>
                               </td>
-                              <td className="px-4 py-3">
+                              <td className="c-who px-4 py-3">
                                 <span
                                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
                                     member.role === 'SUPER_ADMIN'
@@ -2584,10 +2685,10 @@ function Portal({
                                   {STAFF_ROLE_LABELS[member.role] || member.role}
                                 </span>
                               </td>
-                              <td className="px-4 py-3 text-[#173E34]">
+                              <td className="c-where px-4 py-3 text-[#173E34]">
                                 {loc ? `${loc.name} (${loc.code})` : 'All Branches'}
                               </td>
-                              <td className="px-4 py-3">
+                              <td className="c-state px-4 py-3">
                                 <span
                                   className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                                     member.active === false
@@ -2598,7 +2699,7 @@ function Portal({
                                   {member.active === false ? 'Inactive' : 'Active'}
                                 </span>
                               </td>
-                              <td className="px-5 py-3 text-right text-[#5B6A62] tabular-nums">
+                              <td className="c-when px-5 py-3 text-right text-[#5B6A62] tabular-nums">
                                 {member.lastLoginAt || 'Never'}
                               </td>
                             </tr>
@@ -2614,9 +2715,9 @@ function Portal({
 
           {/* AUDIT */}
           {tab === 'audit' && (
-            <div className="bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#DDE3DC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div>
+            <div className="panel bg-white rounded-xl border border-[#DDE3DC] overflow-hidden">
+              <div className="tools px-5 py-4 border-b border-[#DDE3DC] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="hidden md:block">
                   <h2 className="text-[16px] font-semibold text-[#173E34]">
                     Audit Log ({filteredAuditLogs.length})
                   </h2>
@@ -2624,7 +2725,7 @@ function Portal({
                     Showing entries for {activeLocName} (including global actions).
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="tools-row flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Filter audit log by action"
                     value={auditActionFilter}
@@ -2638,7 +2739,7 @@ function Portal({
                       </option>
                     ))}
                   </select>
-                  <div className="relative w-full sm:w-52">
+                  <div className="search relative w-full sm:w-52">
                     <Search className="w-4 h-4 text-[#5B6A62] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       value={auditSearch}
@@ -2651,7 +2752,7 @@ function Portal({
                     <button
                       type="button"
                       onClick={() => onRefreshOps()}
-                      className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#DDE3DC] text-[12px] font-semibold text-[#173E34] hover:bg-[#F7F9F5]"
+                      className="hidden lg:inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#DDE3DC] text-[12px] font-semibold text-[#173E34] hover:bg-[#F7F9F5]"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       Refresh
@@ -2698,6 +2799,24 @@ function Portal({
           )}
         </main>
       </div>
+
+      <AdminNav
+        items={navItems}
+        tab={tab}
+        onOpen={openTab}
+        account={{
+          name: currentUser?.name || 'Super Admin',
+          detail: currentUser
+            ? `${STAFF_ROLE_LABELS[currentUser.role]} · ${
+                LOCATIONS.find((l) => l.id === currentUser.locationId)?.name || 'All branches'
+              }`
+            : 'Local admin',
+        }}
+        connection={isPostgres ? 'Connected to Supabase' : 'Local demo store'}
+        onChangePassword={authRequired && currentUser ? () => setChangePwdOpen(true) : undefined}
+        onSignOut={authRequired && currentUser ? () => void onLogout() : undefined}
+        onExit={onExitAdmin}
+      />
 
       {target && (
         <RecordEditor target={target} data={data} close={() => setTarget(undefined)} apply={change} />
@@ -2824,6 +2943,7 @@ function Portal({
           booking={detailBooking}
           data={data}
           alert={returnAlertByBookingId.get(detailBooking.id)}
+          error={actionError}
           busyActionKey={busyActionKey}
           onApprove={() =>
             runBookingAction(
@@ -2835,6 +2955,7 @@ function Portal({
           onOpenReject={() => {
             setRejectModalId(detailBooking.id);
             setRejectReason('');
+            setRejectError('');
           }}
           onTransition={
             onTransitionBooking
@@ -2861,14 +2982,15 @@ function Portal({
 
       {/* Cancel Booking Reason Modal */}
       {cancelModalBooking && (
-        <div
-          role="dialog"
-          aria-modal="true"
+        <Sheet
+          onClose={() => {
+            setCancelModalBooking(null);
+            setCancelModalError('');
+          }}
           aria-labelledby="cancel-modal-title"
           data-testid="cancel-booking-modal"
-          className="fixed inset-0 z-[60] bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4"
         >
-          <div className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4">
+          <div className="sheet-body p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 id="cancel-modal-title" className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
                 <XCircle className="w-5 h-5 text-rose-600" />
@@ -2915,7 +3037,7 @@ function Portal({
                 {cancelModalError}
               </p>
             )}
-            <div className="flex justify-end gap-2">
+            <div className="sheet-actions flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -2937,18 +3059,13 @@ function Portal({
               </button>
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
 
       {/* Reject Reason Modal */}
       {rejectModalId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reject-modal-title"
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4">
+        <Sheet onClose={() => setRejectModalId(null)} aria-labelledby="reject-modal-title">
+          <div className="sheet-body p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 id="reject-modal-title" className="text-[18px] font-semibold text-[#173E34] flex items-center gap-2">
                 <XCircle className="w-5 h-5 text-rose-600" />
@@ -2969,11 +3086,19 @@ function Portal({
               rows={3}
               data-testid="reject-reason-input"
               value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
+              onChange={(e) => {
+                setRejectReason(e.target.value);
+                setRejectError('');
+              }}
               placeholder="e.g., Insufficient chairs for the requested dates..."
               className="w-full rounded-xl border border-[#DDE3DC] p-3 text-[14px]"
             />
-            <div className="flex justify-end gap-2">
+            {rejectError && (
+              <p role="alert" className="text-[12.5px] font-medium text-rose-700">
+                {rejectError}
+              </p>
+            )}
+            <div className="sheet-actions flex justify-end gap-2">
               <button
                 onClick={() => setRejectModalId(null)}
                 className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium cursor-pointer"
@@ -2990,7 +3115,7 @@ function Portal({
               </button>
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );
@@ -3053,17 +3178,11 @@ function AdjustStockModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="adjust-stock-title"
-      data-testid="adjust-stock-modal"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-    >
+    <Sheet onClose={close} aria-labelledby="adjust-stock-title" data-testid="adjust-stock-modal">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+        className="sheet-body p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -3149,7 +3268,7 @@ function AdjustStockModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="sheet-actions flex justify-end gap-2 pt-1">
           <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
             Cancel
           </button>
@@ -3163,7 +3282,7 @@ function AdjustStockModal({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -3243,17 +3362,11 @@ function TransferStockModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="transfer-stock-title"
-      data-testid="transfer-stock-modal"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-    >
+    <Sheet onClose={close} aria-labelledby="transfer-stock-title" data-testid="transfer-stock-modal">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+        className="sheet-body p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -3364,7 +3477,7 @@ function TransferStockModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="sheet-actions flex justify-end gap-2 pt-1">
           <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
             Cancel
           </button>
@@ -3378,7 +3491,7 @@ function TransferStockModal({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -3448,17 +3561,11 @@ function LogMaintenanceModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="log-maint-title"
-      data-testid="log-maintenance-modal"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-    >
+    <Sheet onClose={close} aria-labelledby="log-maint-title" data-testid="log-maintenance-modal">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+        className="sheet-body p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -3579,7 +3686,7 @@ function LogMaintenanceModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="sheet-actions flex justify-end gap-2 pt-1">
           <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
             Cancel
           </button>
@@ -3593,7 +3700,7 @@ function LogMaintenanceModal({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -3629,7 +3736,7 @@ function StaffLoginScreen({
   }
 
   return (
-    <div className="min-h-screen bg-[#FBF9F4] flex flex-col items-center justify-center px-5 py-12 text-[#173E34]">
+    <div className="staff-login min-h-dvh bg-[#FBF9F4] flex flex-col items-center justify-center px-5 py-12 text-[#173E34]">
       <div className="w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center gap-3">
           <Logo />
@@ -3767,17 +3874,11 @@ function ChangePasswordModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="change-pwd-title"
-      data-testid="change-password-modal"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-    >
+    <Sheet onClose={close} aria-labelledby="change-pwd-title" data-testid="change-password-modal">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+        className="sheet-body p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -3832,7 +3933,7 @@ function ChangePasswordModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="sheet-actions flex justify-end gap-2 pt-1">
           <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
             Cancel
           </button>
@@ -3846,7 +3947,7 @@ function ChangePasswordModal({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -3904,17 +4005,11 @@ function AddStaffModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-staff-title"
-      data-testid="add-staff-modal"
-      className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4"
-    >
+    <Sheet onClose={close} aria-labelledby="add-staff-title" data-testid="add-staff-modal">
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-xl max-w-md w-full p-6 space-y-4"
+        className="sheet-body p-6 space-y-4"
       >
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -4009,7 +4104,7 @@ function AddStaffModal({
           </p>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="sheet-actions flex justify-end gap-2 pt-1">
           <button type="button" onClick={close} className="px-4 py-2 rounded-lg border border-[#DDE3DC] text-[13px] font-medium">
             Cancel
           </button>
@@ -4023,7 +4118,7 @@ function AddStaffModal({
           </button>
         </div>
       </form>
-    </div>
+    </Sheet>
   );
 }
 
@@ -4031,6 +4126,7 @@ function BookingDetailsModal({
   booking,
   data,
   alert,
+  error,
   busyActionKey,
   onApprove,
   onOpenReject,
@@ -4041,6 +4137,7 @@ function BookingDetailsModal({
   booking: Booking;
   data: Business;
   alert?: ReturnAlertInfo;
+  error?: string;
   busyActionKey: string | null;
   onApprove: () => void;
   onOpenReject: () => void;
@@ -4048,32 +4145,18 @@ function BookingDetailsModal({
   onCancel?: () => void;
   close: () => void;
 }) {
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [close]);
-
   const loc = data.locations.find((l) => l.id === booking.locationId);
   const durationLabel = formatBookingDuration(booking);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <Sheet
+      onClose={close}
+      dismissable
+      className="sheet-wide"
       aria-labelledby="booking-details-title"
       data-testid="booking-details-modal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
-      }}
-      className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
     >
-      <div
-        id="booking-details-print-area"
-        className="bg-white rounded-2xl border border-[#DDE3DC] shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden"
-      >
+      <div id="booking-details-print-area" className="bg-white flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-[#DDE3DC] flex items-start justify-between gap-3 bg-[#FBF9F4]">
           <div className="min-w-0">
@@ -4107,8 +4190,8 @@ function BookingDetailsModal({
               <StatusBadge status={booking.status} size="md" />
             </div>
             <p className="text-[12.5px] text-[#5B6A62] mt-1">
-              {STATUS_META[booking.status].desc}
-              {booking.createdAt ? ` · Created ${booking.createdAt}` : ''}
+              <span className="max-md:hidden">{STATUS_META[booking.status].desc} · </span>
+              {booking.createdAt ? `Created ${booking.createdAt}` : ''}
               {booking.status === 'PENDING_APPROVAL' && booking.approvalDueAt
                 ? ` · Review by ${booking.approvalDueAt}`
                 : ''}
@@ -4271,7 +4354,7 @@ function BookingDetailsModal({
             </div>
             <div className="rounded-xl border border-[#DDE3DC] overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full text-[13px]">
+                <table className="rows rows-pick w-full text-[13px]">
                   <thead className="bg-[#F7F9F5] text-[#5B6A62] text-[12px]">
                     <tr>
                       <th className="text-left px-4 py-2.5 font-semibold">Item & Category Code</th>
@@ -4288,7 +4371,7 @@ function BookingDetailsModal({
                         : undefined;
                       return (
                         <tr key={bi.itemId}>
-                          <td className="px-4 py-3">
+                          <td className="c-id px-4 py-3">
                             <div className="flex items-center gap-3">
                               {meta && (
                                 <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[#DDE3DC] bg-[#FBF9F4]">
@@ -4316,13 +4399,13 @@ function BookingDetailsModal({
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                          <td className="c-who px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
                             {bi.quantity} {meta ? UNIT_LABELS[meta.unit].plural : ''}
                           </td>
-                          <td className="px-4 py-3 text-right text-[#5B6A62] tabular-nums whitespace-nowrap">
+                          <td className="c-when px-4 py-3 text-right text-[#5B6A62] tabular-nums whitespace-nowrap">
                             {formatCurrency(bi.unitRateSnapshot)}
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
+                          <td className="c-total px-4 py-3 text-right font-semibold text-[#173E34] tabular-nums whitespace-nowrap">
                             {formatCurrency(bi.lineTotalSnapshot)}
                           </td>
                         </tr>
@@ -4387,21 +4470,28 @@ function BookingDetailsModal({
           </div>
         </div>
 
+        {error && (
+          <p role="alert" className="print-hide px-5 sm:px-6 py-3 border-t border-rose-200 bg-rose-50 text-[13px] font-medium text-rose-800">
+            {error}
+          </p>
+        )}
+
         {/* Footer actions */}
-        <div className="print-hide px-5 sm:px-6 py-3.5 border-t border-[#DDE3DC] bg-[#FBF9F4] flex flex-wrap items-center justify-between gap-2.5">
+        <div className="slip-actions print-hide px-5 sm:px-6 py-3.5 border-t border-[#DDE3DC] bg-[#FBF9F4] flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2">
             <button
               type="button"
+              aria-label="Print slip"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[13px] font-medium cursor-pointer"
+              className="slip-print inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#173E34] text-[13px] font-medium cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              Print slip
+              <span className="max-md:hidden">Print slip</span>
             </button>
             <button
               type="button"
               onClick={close}
-              className="px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#5B6A62] text-[13px] font-medium cursor-pointer"
+              className="max-md:hidden px-3.5 py-2 rounded-lg border border-[#DDE3DC] bg-white hover:border-[#173E34] text-[#5B6A62] text-[13px] font-medium cursor-pointer"
             >
               Close
             </button>
@@ -4486,6 +4576,6 @@ function BookingDetailsModal({
           </div>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

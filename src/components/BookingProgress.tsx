@@ -208,7 +208,7 @@ export const BookingProgress: React.FC<BookingProgressProps> = ({ status, audien
                   />
                 </div>
                 <span
-                  className={`mt-1.5 text-[11px] sm:text-[12px] font-semibold leading-tight truncate max-w-full ${
+                  className={`mt-1.5 text-[11px] sm:text-[12px] font-semibold leading-tight max-w-full ${
                     done || current ? 'text-[#173E34]' : 'text-[#7A8880]'
                   }`}
                 >

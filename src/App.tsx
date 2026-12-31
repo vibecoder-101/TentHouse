@@ -75,6 +75,8 @@ export function App() {
   const [data, setData] = useState<Business>();
   const [error, setError] = useState('');
   const [intro, setIntro] = useState(() => !isAdminUrl() && introPending());
+  // The page cannot scroll while the intro is pending, so never leave it pending without one.
+  useEffect(() => { if (!intro) cancelIntro(); }, [intro]);
   useEffect(() => {
     let live = true;
     loadBusiness().then(result => { if (live) setData(result); })
